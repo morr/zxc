@@ -46,6 +46,10 @@ pub fn render_debug_toggles(
             },
             BackgroundColor(ui_color(UiOpacity::Light)),
             DebugTogglesUIMarker::default(),
+            // Панель тумблеров — единственный интерактивный UI, поэтому она
+            // единственная участвует в пикинге (`require_markers`, см. `InputPlugin`):
+            // и кнопки получают `Activate`, и мировой клик под панель не проходит.
+            Pickable::default(),
         ))
         .id();
     commands.entity(*root_ui_id).add_child(row);
@@ -132,6 +136,7 @@ fn spawn_toggle<M>(
         .spawn((
             Button,
             kind,
+            Pickable::default(),
             Node {
                 padding: UiRect {
                     top: px(4.),

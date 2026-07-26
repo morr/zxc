@@ -11,6 +11,15 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HoveredGridTile>();
 
+        // UI-пикинг только для узлов, явно помеченных `Pickable` (и камеры с
+        // `UiPickingCamera`, см. `spawn_camera`). Иначе информационные панели
+        // (hovered/selected/items-stock/…) попадают в `HoverMap` и гейт в
+        // `mouse_input` съедает мировой ввод: панель разворачивается прямо под
+        // курсором и блокирует и hover, и клик по тому, что под ней.
+        app.insert_resource(UiPickingSettings {
+            require_markers: true,
+        });
+
         #[cfg(feature = "bevy_egui")]
         {
             app.init_resource::<EguiWantsFocus>()

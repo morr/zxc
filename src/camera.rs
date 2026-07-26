@@ -42,6 +42,9 @@ fn spawn_camera(mut commands: Commands) {
             Name::new("main_camera"),
             FloorCamera,
             Msaa::Off,
+            // `UiPickingSettings::require_markers` включён (см. `InputPlugin`) —
+            // без этого маркера UI-пикинг не работает вовсе.
+            UiPickingCamera,
         ))
         // .insert(SpriteCamera)
         .insert(PanCam {
