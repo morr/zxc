@@ -149,11 +149,11 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] В начале `mouse_input` посчитать `world_pos` один раз через `viewport_to_world_2d`, переиспользовать в обеих ветках.
+- [x] В начале `mouse_input` посчитать `world_pos` один раз через `viewport_to_world_2d`, переиспользовать в обеих ветках.
 
 **Критерии:**
 
-- [ ] Hover и клик работают; 3D-вариант `viewport_to_world(` в `src/` — 0.
+- [x] Hover и клик работают; 3D-вариант `viewport_to_world(` в `src/` — 0. _(курсор физ. (1800,800) → лог. (900,400) → мир (-75,175) → тайл (-3,5); `HoverEvent(IVec2(-3, 5))` совпал с расчётом. Клик берёт тот же `grid_tile`.)_
 
 ### A7. `close_on_esc` под run condition
 
@@ -382,7 +382,7 @@ cargo clippy -- -D warnings
 - [x] A3 Гейты наблюдателей
 - [~] A4 Мёртвый pathfinding-путь — отменено, синхронный путь оставлен
 - [x] A5 Паника в ai.rs
-- [ ] A6 `viewport_to_world_2d`
+- [x] A6 `viewport_to_world_2d`
 - [ ] A7 `close_on_esc` run condition
 - [ ] B1 `StateChangeEvent` → OnEnter/OnExit
 - [ ] B2 State-теги Commandable
@@ -433,3 +433,11 @@ cargo clippy -- -D warnings
   (`Carrying` указывает на despawn'нутый предмет, workable завершил работу не из
   `BeingWorked`, рассинхрон `AvailableBeds`) остаётся паникой — это баг, а не состояние мира.
   Пропавший предмет в pick_up/drop_carried — не выход, а `interrupt_commandable_commands_queue!`.
+- **A6.** Курсор→мир считается один раз; ветки hover и click берут общий `grid_tile`.
+  Ранний выход обычным `let ... else`, а не `?`: курсор вне окна — штатная ситуация,
+  через `?` она бы сыпала warn каждый кадр (после A5 обработчик логирует).
+  Заметка по BRP-смоуку: синтетический `WindowEvent::CursorMoved` **не** двигает
+  `Window::cursor_position` (её пишет только winit из реальных событий) — курсор
+  для теста ставится через `world.mutate_components` по пути
+  `.internal.physical_cursor_position` (физические пиксели). Синтетический клик
+  при неактивном окне не проходит: `ButtonInput` сбрасывается при потере фокуса.

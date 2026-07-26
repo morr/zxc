@@ -90,36 +90,33 @@ pub fn mouse_input(
         return;
     }
 
+    // Курсор → мир считаем один раз за кадр и переиспользуем в обеих ветках.
+    // Курсор вне окна и промах мимо вьюпорта — штатные ситуации, а не ошибки,
+    // поэтому обычный ранний выход, а не `?` (иначе warn каждый кадр).
     let (camera, camera_transform) = *camera_single;
-    if let Some(world_position) = window
-        .cursor_position()
-        .and_then(|cursor| camera.viewport_to_world(camera_transform, cursor).ok())
-        .map(|ray| ray.origin.truncate())
-    {
-        let grid_tile = world_position.world_pos_to_grid();
-        if !Navmesh::is_in_range(grid_tile.x, grid_tile.y) {
-            return;
-        };
+    let Some(cursor_position) = window.cursor_position() else {
+        return;
+    };
+    let Ok(world_position) = camera.viewport_to_world_2d(camera_transform, cursor_position) else {
+        return;
+    };
 
-        let is_new_hover = match prev_hovered_grid_tile.0 {
-            Some(vec) => vec != grid_tile,
-            None => true,
-        };
-
-        if is_new_hover {
-            prev_hovered_grid_tile.0 = Some(grid_tile);
-            commands.trigger(log_event!(HoverEvent(grid_tile)));
-        }
+    let grid_tile = world_position.world_pos_to_grid();
+    if !Navmesh::is_in_range(grid_tile.x, grid_tile.y) {
+        return;
     }
 
-    if mouse_button_input.just_pressed(MouseButton::Left)
-        && let Some(world_position) = window
-            .cursor_position()
-            .and_then(|cursor| camera.viewport_to_world(camera_transform, cursor).ok())
-            .map(|ray| ray.origin.truncate())
-    {
-        commands.trigger(log_event!(ClickStage0Event(
-            world_position.world_pos_to_grid()
-        )));
+    let is_new_hover = match prev_hovered_grid_tile.0 {
+        Some(vec) => vec != grid_tile,
+        None => true,
+    };
+
+    if is_new_hover {
+        prev_hovered_grid_tile.0 = Some(grid_tile);
+        commands.trigger(log_event!(HoverEvent(grid_tile)));
+    }
+
+    if mouse_button_input.just_pressed(MouseButton::Left) {
+        commands.trigger(log_event!(ClickStage0Event(grid_tile)));
     }
 }
