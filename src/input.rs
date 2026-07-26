@@ -1,3 +1,4 @@
+use bevy::picking::hover::HoverMap;
 use bevy::window::PrimaryWindow;
 
 use crate::camera::FloorCamera;
@@ -67,7 +68,19 @@ pub fn mouse_input(
     // camera transform
     camera_single: Single<(&Camera, &GlobalTransform), With<FloorCamera>>,
     mut prev_hovered_grid_tile: ResMut<HoveredGridTile>,
+    hover_map: Res<HoverMap>,
+    ui_nodes: Query<(), With<Node>>,
 ) {
+    // Курсор над bevy_ui-панелью — мировой ввод не обрабатываем, иначе клик по
+    // кнопке уходит ещё и в тайл под ней. egui-гейт (`EguiWantsFocus`) — про другой стек.
+    if hover_map
+        .values()
+        .flat_map(|pointer_map| pointer_map.keys())
+        .any(|entity| ui_nodes.contains(*entity))
+    {
+        return;
+    }
+
     let (camera, camera_transform) = *camera_single;
     if let Some(world_position) = window
         .cursor_position()
