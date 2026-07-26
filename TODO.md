@@ -84,12 +84,12 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] Заменить импорт `bevy::tasks::{block_on, futures_lite::future}` на `bevy::tasks::futures::check_ready`.
-- [ ] `systems.rs:78`: `if let Some(result) = check_ready(task)`. Семантика `retain_mut` не меняется.
+- [x] Заменить импорт `bevy::tasks::{block_on, futures_lite::future}` на `bevy::tasks::futures::check_ready`.
+- [x] `systems.rs:78`: `if let Some(result) = check_ready(task)`. Семантика `retain_mut` не меняется.
 
 **Критерии:**
 
-- [ ] `grep -rn 'block_on' src/` — 0; пешки ходят (смоук).
+- [x] `grep -rn 'block_on' src/` — 0; пешки ходят (смоук: 11 `MovableReachedDestinationEvent`, 10 `CommandCompleteEvent`, 0 паник за ~25 с).
 
 ### A3. Гейт на `on_schedule_task` теряет события; аудит гейтов наблюдателей
 
@@ -372,7 +372,7 @@ cargo clippy -- -D warnings
 ## Прогресс
 
 - [x] A1 HoverMap-guard мирового ввода
-- [ ] A2 `check_ready`
+- [x] A2 `check_ready`
 - [ ] A3 Гейты наблюдателей
 - [ ] A4 Мёртвый pathfinding-путь
 - [ ] A5 Паника в ai.rs
@@ -397,3 +397,7 @@ cargo clippy -- -D warnings
   `With<Node>` оставлен как страховка на будущее. egui-гейт не тронут: это другой стек.
   Побочный эффект: пока курсор над панелью, `HoveredGridTile` замирает на последнем
   мировом тайле — hover-панель просто не обновляется, что и требовалось.
+- **A2.** `check_ready(task)` — ровно та же семантика «поллим, забираем результат, если готов»,
+  но без `block_on`; `retain_mut` не тронут. Смоук на движение делался по
+  `MovableReachedDestinationEvent` в логе: переходы `Movable` через `log_state_change!` не идут,
+  так что состояния движения в логе не видно — считать надо события.

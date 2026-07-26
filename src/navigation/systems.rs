@@ -1,4 +1,4 @@
-use bevy::tasks::{block_on, futures_lite::future};
+use bevy::tasks::futures::check_ready;
 
 use crate::commandable::CommandType;
 use crate::commandable::Commandable;
@@ -75,7 +75,7 @@ pub fn listen_for_pathfinding_async_tasks(
 ) {
     for (entity, mut movable, mut pathfinding_tasks) in &mut tasks {
         pathfinding_tasks.0.retain_mut(|task| {
-            if let Some(result) = block_on(future::poll_once(task)) {
+            if let Some(result) = check_ready(task) {
                 // println!("{:?}", task);
                 if let MovableState::Pathfinding(end_tile) = movable.state {
                     // check if it an is outdated pathfinding answer
