@@ -32,28 +32,27 @@ fn execute_command(
     mut query: Query<(&Transform, &mut Movable, Option<&mut PathfindingTask>)>,
     arc_navmesh: Res<ArcNavmesh>,
     queue_counter: Res<AsyncQueueCounter>,
-) {
+) -> Result {
     let MoveToCommand {
         commandable_entity,
         grid_tile,
     } = *event;
 
-    match query.get_mut(commandable_entity) {
-        Ok((transform, mut movable, mut maybe_pathfinding_task)) => {
-            movable.to_pathfinding_async(
-                commandable_entity,
-                transform.translation.truncate().world_pos_to_grid(),
-                grid_tile,
-                &arc_navmesh,
-                &queue_counter,
-                maybe_pathfinding_task.as_deref_mut(),
-                &mut commands,
-            );
-        }
-        Err(err) => {
-            warn!("Failed to get query result: {:?}", err);
-        }
-    }
+    // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let (transform, mut movable, mut maybe_pathfinding_task) = query.get_mut(commandable_entity)?;
+
+    movable.to_pathfinding_async(
+        commandable_entity,
+        transform.translation.truncate().world_pos_to_grid(),
+        grid_tile,
+        &arc_navmesh,
+        &queue_counter,
+        maybe_pathfinding_task.as_deref_mut(),
+        &mut commands,
+    );
+
+    Ok(())
 }
 
 fn on_movable_reached_destination(

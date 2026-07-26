@@ -182,23 +182,22 @@ pub fn on_pawn_death(
         &mut Commandable,
         Option<&OwnedBed>,
     )>,
-) {
+) -> Result {
     let PawnDeathEvent { entity, .. } = *event;
-    match pawn_query.get_mut(entity) {
-        Ok((mut pawn, mut restable, mut commandable, owned_bed)) => {
-            pawn.change_state(PawnState::Dead, entity, &mut commands);
 
-            restable.change_state(RestableState::Dead, entity);
-            commandable.clear_queue(entity, &mut commands);
+    // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let (mut pawn, mut restable, mut commandable, owned_bed) = pawn_query.get_mut(entity)?;
 
-            // dead pawns are not despawned, so release the bed explicitly
-            if let Some(bed_entity) = owned_bed.and_then(OwnedBed::bed) {
-                commands.entity(bed_entity).remove::<BedOwnedBy>();
-            }
-        }
-        Err(err) => {
-            warn!("Failed to get query result: {:?}", err);
-            // return;
-        }
+    pawn.change_state(PawnState::Dead, entity, &mut commands);
+
+    restable.change_state(RestableState::Dead, entity);
+    commandable.clear_queue(entity, &mut commands);
+
+    // dead pawns are not despawned, so release the bed explicitly
+    if let Some(bed_entity) = owned_bed.and_then(OwnedBed::bed) {
+        commands.entity(bed_entity).remove::<BedOwnedBy>();
     }
+
+    Ok(())
 }

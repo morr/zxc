@@ -29,34 +29,24 @@ fn execute_command(
     carryable_query: Query<(&Carryable, &Transform)>,
     arc_navmesh: ResMut<ArcNavmesh>,
     mut food_stock: ResMut<FoodStock>,
-) {
+) -> Result {
     let PickUpItemCommand {
         commandable_entity,
         carryable_entity,
     } = *event;
 
-    let (mut commandable, commandable_transform) =
-        match commandable_query.get_mut(commandable_entity) {
-            Ok((commandable, transform)) => (commandable, transform),
-            Err(err) => {
-                warn!(
-                    "Failed to get query result for commandable_entity {:?}: {:?}",
-                    commandable_entity, err
-                );
-                return;
-            }
-        };
+    // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let (mut commandable, commandable_transform) = commandable_query.get_mut(commandable_entity)?;
 
-    let (carryable, carryable_transform) = match carryable_query.get(carryable_entity) {
-        Ok((carryable, transform)) => (carryable, transform),
-        Err(err) => {
-            warn!(
-                "Failed to get query result for carryable_entity {:?}: {:?}",
-                carryable_entity, err
-            );
-            interrupt_commandable_commands_queue!(commands, commandable_entity);
-            return;
-        }
+    // Предмет исчез — это не выход, а прерывание очереди команд пешки.
+    let Ok((carryable, carryable_transform)) = carryable_query.get(carryable_entity) else {
+        warn!(
+            "Interrupting commands queue: carryable entity {:?} is gone",
+            carryable_entity
+        );
+        interrupt_commandable_commands_queue!(commands, commandable_entity);
+        return Ok(());
     };
 
     let commandable_grid_tile = commandable_transform.world_pos_to_grid();
@@ -65,7 +55,7 @@ fn execute_command(
     if commandable_grid_tile != carryable_grid_tile {
         warn!("commandable_grid_tile != carryable_grid_tile");
         interrupt_commandable_commands_queue!(commands, commandable_entity);
-        return;
+        return Ok(());
     }
 
     carryable.pick_up(
@@ -78,6 +68,8 @@ fn execute_command(
     );
 
     commandable.complete_executing(commandable_entity, &mut commands);
+
+    Ok(())
 }
 
 // The command is executed and completed within the same system (execute_command),

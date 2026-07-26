@@ -133,13 +133,13 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] `ai.rs`: паника → задача отбрасывается/возвращается в очередь + `warn!` (протухшая задача — легальное состояние мира, не нарушенный инвариант).
-- [ ] Match-arms с `warn!` → `-> Result` + `?` там, где ошибка означает «сущность исчезла, выходим».
-- [ ] Проверить, задан ли глобальный обработчик (`FallbackErrorHandler`) — паника по умолчанию для наблюдателей нежелательна; при отсутствии — настроить на `bevy::ecs::error::warn`.
+- [x] `ai.rs`: паника → задача отбрасывается/возвращается в очередь + `warn!` (протухшая задача — легальное состояние мира, не нарушенный инвариант). _(отбрасывается: возвращать в очередь бессмысленно — работать не над чем)_
+- [x] Match-arms с `warn!` → `-> Result` + `?` там, где ошибка означает «сущность исчезла, выходим». _(7 наблюдателей: move_to, work_on, to_rest, complete_task, pick_up_item, drop_carried_item ×2, on_pawn_death)_
+- [x] Проверить, задан ли глобальный обработчик (`FallbackErrorHandler`) — паника по умолчанию для наблюдателей нежелательна; при отсутствии — настроить на `bevy::ecs::error::warn`. _(не был задан; выставлен в `main.rs`)_
 
 **Критерии:**
 
-- [ ] Смоделированная протухшая задача (despawn workable при живой задаче в очереди) не роняет игру, а логирует warn; clippy/тесты зелёные.
+- [x] Смоделированная протухшая задача (despawn workable при живой задаче в очереди) не роняет игру, а логирует warn; clippy/тесты зелёные. _(через BRP despawn'нуты все 4 грядки: 3 × «Discarding stale task: workable entity … is gone», 0 паник, симуляция продолжилась — 101 `CommandCompleteEvent`)_
 
 ### A6. `viewport_to_world_2d`, конверсия курсора один раз
 
@@ -381,7 +381,7 @@ cargo clippy -- -D warnings
 - [x] A2 `check_ready`
 - [x] A3 Гейты наблюдателей
 - [~] A4 Мёртвый pathfinding-путь — отменено, синхронный путь оставлен
-- [ ] A5 Паника в ai.rs
+- [x] A5 Паника в ai.rs
 - [ ] A6 `viewport_to_world_2d`
 - [ ] A7 `close_on_esc` run condition
 - [ ] B1 `StateChangeEvent` → OnEnter/OnExit
@@ -425,3 +425,11 @@ cargo clippy -- -D warnings
   (`commandable/*`), вводные (`on_click_stage0/1`, UI hover/select) и презентационные
   (`on_pawn_entity_state_change` — подпись над пешкой) события вне `Playing` не рождаются,
   а если родятся — потеря безвредна, тогда как выполнение вне Playing вредно.
+- **A5.** Ключевая находка: в 0.19 `FallbackErrorHandler` по умолчанию — `match_severity`,
+  а `impl From<E> for BevyError` ставит `Severity::Panic`. То есть перевод системы на
+  `-> Result` + `?` **без** настройки обработчика превратил бы мягкий `warn!` в панику —
+  ровно наоборот задуманному. Поэтому сперва `FallbackErrorHandler(bevy::ecs::error::warn)`
+  в `main.rs`, потом конверсия. Граница: «сущность исчезла» → `?`; нарушенный инвариант
+  (`Carrying` указывает на despawn'нутый предмет, workable завершил работу не из
+  `BeingWorked`, рассинхрон `AvailableBeds`) остаётся паникой — это баг, а не состояние мира.
+  Пропавший предмет в pick_up/drop_carried — не выход, а `interrupt_commandable_commands_queue!`.

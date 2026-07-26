@@ -97,14 +97,16 @@ fn ai_idle_pawns(
                     workable_entity,
                     ref work_kind,
                 } => {
-                    let transform = workable_query
-                        .get_mut(workable_entity)
-                        .unwrap_or_else(|err| {
-                            panic!(
-                                "Failed to get query result for workable_entity {:?} {:?}",
-                                workable_entity, err
-                            )
-                        });
+                    // Сущность могла быть despawn'нута, пока задача лежала в очереди.
+                    // Это легальное состояние мира — задачу отбрасываем (возвращать
+                    // в очередь бессмысленно: работать уже не над чем).
+                    let Ok(transform) = workable_query.get_mut(workable_entity) else {
+                        warn!(
+                            "Discarding stale task: workable entity {:?} is gone",
+                            workable_entity
+                        );
+                        continue;
+                    };
 
                     Some(vec![
                         CommandType::MoveTo(MoveToCommand {
@@ -150,6 +152,10 @@ fn ai_idle_pawns(
                             }),
                         ])
                     } else {
+                        warn!(
+                            "Discarding stale task: carryable entity {:?} is gone",
+                            carryable_entity
+                        );
                         None
                     }
                 }

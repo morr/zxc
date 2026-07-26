@@ -24,23 +24,18 @@ fn execute_command(
     event: On<CompleteTaskCommand>,
     mut commands: Commands,
     mut commandable_query: Query<&mut Commandable>,
-) {
+) -> Result {
     let CompleteTaskCommand {
         commandable_entity, ..
     } = *event;
 
-    let mut commandable = match commandable_query.get_mut(commandable_entity) {
-        Ok(commandable) => commandable,
-        Err(err) => {
-            warn!(
-                "Failed to get query result for commandable_entity {:?}: {:?}",
-                commandable_entity, err
-            );
-            return;
-        }
-    };
+    // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let mut commandable = commandable_query.get_mut(commandable_entity)?;
 
     commandable.complete_executing(commandable_entity, &mut commands);
+
+    Ok(())
 }
 
 fn on_release_resources(event: On<ReleaseCommandResourcesEvent>, mut commands: Commands) {

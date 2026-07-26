@@ -1,4 +1,5 @@
 use bevy::app::AppExit;
+use bevy::ecs::error::FallbackErrorHandler;
 // FPS is displayed via the Apple Metal HUD (env vars in zshrc);
 // uncomment to use the bevy overlay instead
 // #[cfg(feature = "debug_ui")]
@@ -26,6 +27,11 @@ fn main() {
 
     let mut app = App::new();
     app.insert_resource(root_config)
+        // По умолчанию `FallbackErrorHandler` = `match_severity`, а любая ошибка,
+        // пришедшая через `?`, получает `Severity::Panic` — т.е. fallible-система
+        // или наблюдатель роняет игру. Для симуляции это неприемлемо: «сущность
+        // исчезла» — легальное состояние мира, а не нарушенный инвариант.
+        .insert_resource(FallbackErrorHandler(bevy::ecs::error::warn))
         .add_systems(
             Update,
             on_root_config_changed.run_if(resource_changed::<RootConfig>),

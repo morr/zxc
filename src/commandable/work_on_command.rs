@@ -28,26 +28,25 @@ fn execute_command(
     event: On<WorkOnCommand>,
     mut commands: Commands,
     mut workable_query: Query<&mut Workable>,
-) {
+) -> Result {
     let command = &*event;
 
-    match workable_query.get_mut(command.workable_entity) {
-        Ok(mut workable) => {
-            // if workable.work_kind.as_ref() != Some(&command.work_kind) {
-            //     interrupt_commandable_commands_queue!(commands, command.commandable_entity);
-            //     return;
-            // }
+    // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let mut workable = workable_query.get_mut(command.workable_entity)?;
 
-            workable.change_state(
-                WorkableState::BeingWorked(command.clone()),
-                command.workable_entity,
-                &mut commands,
-            );
-        }
-        Err(err) => {
-            warn!("Failed to get query result: {:?}", err);
-        }
-    }
+    // if workable.work_kind.as_ref() != Some(&command.work_kind) {
+    //     interrupt_commandable_commands_queue!(commands, command.commandable_entity);
+    //     return;
+    // }
+
+    workable.change_state(
+        WorkableState::BeingWorked(command.clone()),
+        command.workable_entity,
+        &mut commands,
+    );
+
+    Ok(())
 }
 
 fn on_work_complete(

@@ -33,87 +33,82 @@ fn execute_command(
     mut commandable_query: Query<(&mut Commandable, &Transform, Option<&OwnedBed>)>,
     available_beds: Res<AvailableBeds>,
     arc_navmesh: Res<ArcNavmesh>,
-) {
+) -> Result {
     let ToRestCommand { commandable_entity } = *event;
 
-    match commandable_query.get_mut(commandable_entity) {
-        Ok((mut commandable, pawn_transform, owned_bed)) => {
-            commandable.complete_executing(commandable_entity, &mut commands);
+    // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let (mut commandable, pawn_transform, owned_bed) =
+        commandable_query.get_mut(commandable_entity)?;
 
-            let (grid_tile, is_sleep_in_bed) = if let Some(bed_entity) =
-                owned_bed.and_then(OwnedBed::bed)
-            {
-                // move to claimed bed
-                let (_entity, bed_transform, _) = bed_query
-                    .get(bed_entity)
-                    .expect("to_rest_command: Owned bed query failed");
+    commandable.complete_executing(commandable_entity, &mut commands);
 
-                (
-                    bed_transform.translation.truncate().world_pos_to_grid(),
-                    true,
-                )
-            } else if available_beds.0 > 0 {
-                // or claim a free bed
-                let mut found_bed_tile = None;
-                for (bed_entity, bed_transform, is_claimed) in bed_query.iter() {
-                    if is_claimed {
-                        continue;
-                    }
-                    // AvailableBeds is updated by the BedOwnedBy add/remove observers
-                    commands
-                        .entity(bed_entity)
-                        .insert(BedOwnedBy(commandable_entity));
-                    found_bed_tile = Some(bed_transform.translation.truncate().world_pos_to_grid());
-                    break;
-                }
-                (
-                    found_bed_tile.expect(
-                        "to_rest_command: No unclaimed bed found despite available_beds > 0",
-                    ),
-                    true,
-                )
-            } else {
-                // Check if the current pawn location is empty
-                let current_tile = pawn_transform.translation.truncate().world_pos_to_grid();
+    let (grid_tile, is_sleep_in_bed) = if let Some(bed_entity) = owned_bed.and_then(OwnedBed::bed) {
+        // move to claimed bed; кровать могла быть despawn'нута — тот же путь
+        let (_entity, bed_transform, _) = bed_query.get(bed_entity)?;
 
-                if arc_navmesh
-                    .read()
-                    .has_occupants_except_of::<Pawn>(current_tile.x, current_tile.y)
-                {
-                    // go to random nearest empty place
-                    (
-                        find_empty_grid_tile(
-                            pawn_transform.translation.truncate(),
-                            &arc_navmesh.read(),
-                            &mut rand::rng(),
-                            0,
-                        ),
-                        false,
-                    )
-                } else {
-                    (current_tile, false)
-                }
-            };
+        (
+            bed_transform.translation.truncate().world_pos_to_grid(),
+            true,
+        )
+    } else if available_beds.0 > 0 {
+        // or claim a free bed
+        let mut found_bed_tile = None;
+        for (bed_entity, bed_transform, is_claimed) in bed_query.iter() {
+            if is_claimed {
+                continue;
+            }
+            // AvailableBeds is updated by the BedOwnedBy add/remove observers
+            commands
+                .entity(bed_entity)
+                .insert(BedOwnedBy(commandable_entity));
+            found_bed_tile = Some(bed_transform.translation.truncate().world_pos_to_grid());
+            break;
+        }
+        (
+            found_bed_tile
+                .expect("to_rest_command: No unclaimed bed found despite available_beds > 0"),
+            true,
+        )
+    } else {
+        // Check if the current pawn location is empty
+        let current_tile = pawn_transform.translation.truncate().world_pos_to_grid();
 
-            commandable.set_queue(
-                [
-                    CommandType::MoveTo(MoveToCommand {
-                        commandable_entity,
-                        grid_tile,
-                    }),
-                    CommandType::Sleep(SleepCommand {
-                        commandable_entity,
-                        is_sleep_in_bed,
-                    }),
-                ],
+        if arc_navmesh
+            .read()
+            .has_occupants_except_of::<Pawn>(current_tile.x, current_tile.y)
+        {
+            // go to random nearest empty place
+            (
+                find_empty_grid_tile(
+                    pawn_transform.translation.truncate(),
+                    &arc_navmesh.read(),
+                    &mut rand::rng(),
+                    0,
+                ),
+                false,
+            )
+        } else {
+            (current_tile, false)
+        }
+    };
+
+    commandable.set_queue(
+        [
+            CommandType::MoveTo(MoveToCommand {
                 commandable_entity,
-                &mut commands,
-            );
-        }
-        Err(err) => {
-            warn!("Failed to get query result: {:?}", err);
-        }
-    }
+                grid_tile,
+            }),
+            CommandType::Sleep(SleepCommand {
+                commandable_entity,
+                is_sleep_in_bed,
+            }),
+        ],
+        commandable_entity,
+        &mut commands,
+    );
+
+    Ok(())
 }
 
 // The command is executed and completed within the same system (execute_command),

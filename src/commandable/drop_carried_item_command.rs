@@ -38,33 +38,24 @@ fn execute_command(
     meshes_collection: Res<MeshesCollection>,
     arc_navmesh: ResMut<ArcNavmesh>,
     mut food_stock: ResMut<FoodStock>,
-) {
+) -> Result {
     let DropCarriedItemCommand {
         commandable_entity,
         carryable_entity,
     } = *event;
 
-    let (mut commandable, transform) = match commandable_query.get_mut(commandable_entity) {
-        Ok((commandable, transform)) => (commandable, transform),
-        Err(err) => {
-            warn!(
-                "Failed to get query result for commandable_entity {:?}: {:?}",
-                commandable_entity, err
-            );
-            return;
-        }
-    };
+    // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+    // (настроен на `warn` в `main.rs`).
+    let (mut commandable, transform) = commandable_query.get_mut(commandable_entity)?;
 
-    let (carryable, carried_by) = match carryable_query.get(carryable_entity) {
-        Ok(result) => result,
-        Err(err) => {
-            warn!(
-                "Failed to get query result for carryable_entity {:?}: {:?}",
-                carryable_entity, err
-            );
-            interrupt_commandable_commands_queue!(commands, commandable_entity);
-            return;
-        }
+    // Предмет исчез — это не выход, а прерывание очереди команд пешки.
+    let Ok((carryable, carried_by)) = carryable_query.get(carryable_entity) else {
+        warn!(
+            "Interrupting commands queue: carryable entity {:?} is gone",
+            carryable_entity
+        );
+        interrupt_commandable_commands_queue!(commands, commandable_entity);
+        return Ok(());
     };
 
     carryable.drop_off(
@@ -80,6 +71,8 @@ fn execute_command(
     );
 
     commandable.complete_executing(commandable_entity, &mut commands);
+
+    Ok(())
 }
 
 // The command is executed and completed within the same system (execute_command),
@@ -100,29 +93,27 @@ fn on_release_resources(
     meshes_collection: Res<MeshesCollection>,
     arc_navmesh: ResMut<ArcNavmesh>,
     mut food_stock: ResMut<FoodStock>,
-) {
+) -> Result {
     if let CommandType::DropCarriedItem(DropCarriedItemCommand {
         commandable_entity,
         carryable_entity,
     }) = event.command_type
     {
-        let (transform, carrying) =
-            commandable_query
-                .get(commandable_entity)
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "Failed to get query result for commandable_entity {:?} {:?}",
-                        commandable_entity, err
-                    )
-                });
+        // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
+        // (настроен на `warn` в `main.rs`).
+        let (transform, carrying) = commandable_query.get(commandable_entity)?;
+
         let Ok((carryable, carried_by)) = carryable_query.get(carryable_entity) else {
+            // Пропавший предмет, который никто не несёт, — легальное состояние.
+            // А вот живая связь `Carrying` на despawn'нутый предмет — нарушенный
+            // инвариант отношений, его глушить нельзя.
             if carrying.is_some_and(|carrying| carrying.contains(carryable_entity)) {
                 panic!(
                     "Failed to get query result for carryable_entity {:?} while pawn {:?} is carrying it",
                     carryable_entity, commandable_entity
                 )
             } else {
-                return;
+                return Ok(());
             }
         };
 
@@ -138,4 +129,6 @@ fn on_release_resources(
             &mut food_stock,
         );
     }
+
+    Ok(())
 }
