@@ -16,7 +16,9 @@ pub struct FeedablePlugin;
 
 impl Plugin for FeedablePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_food_consumed.run_if(in_state(AppState::Playing)))
+        // Без гейта: наблюдатель despawn'ит съеденную еду и чистит оккупацию
+        // навмеша — потеря события оставила бы фантомного оккупанта.
+        app.add_observer(on_food_consumed)
             .add_systems(Update, progress_hunger.run_if(in_state(AppState::Playing)));
     }
 }

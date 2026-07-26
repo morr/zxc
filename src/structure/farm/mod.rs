@@ -13,7 +13,10 @@ pub struct FarmPlugin;
 impl Plugin for FarmPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_new_day_schedule_farm_tending.run_if(in_state(AppState::Playing)))
-            .add_observer(on_farm_state_change.run_if(in_state(AppState::Playing)))
+            // Без гейта: наблюдатель правит `TasksQueue` (снимает и заводит
+            // работы по грядке), а первое состояние грядки выставляется при
+            // постройке мира в `OnExit(Loading)`.
+            .add_observer(on_farm_state_change)
             .add_observer(on_farm_tended.run_if(in_state(AppState::Playing)))
             .add_observer(on_farm_progress.run_if(in_state(AppState::Playing)))
             .add_systems(

@@ -6,8 +6,12 @@ pub struct TasksQueuePlugin;
 
 impl Plugin for TasksQueuePlugin {
     fn build(&self, app: &mut App) {
+        // Без гейта по состоянию: у наблюдателей нет очереди, и `run_if(false)`
+        // в момент `trigger` теряет событие навсегда. Очередь задач инертна, пока
+        // AI не работает, поэтому гейт ничего не защищал — только рисковал потерять
+        // задачи, запланированные при постройке мира (`OnExit(Loading)`).
         app.init_resource::<TasksQueue>()
-            .add_observer(on_schedule_task.run_if(in_state(AppState::Playing)));
+            .add_observer(on_schedule_task);
     }
 }
 
