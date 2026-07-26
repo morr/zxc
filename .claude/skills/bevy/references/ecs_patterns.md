@@ -101,7 +101,12 @@ commands.trigger(log_event!(PawnDeathEvent { entity, reason }));
   auditable from the trace log.
 - `On<E>` derefs to `E` — destructure it (`*event` when `Copy`, `&*event` otherwise).
   There is no `.event()` and no `.target()`.
-- Choosing `Event` vs `EntityEvent`: see the `message-to-event` skill.
+- Choosing `Event` vs `EntityEvent`: `EntityEvent` when the event is *about one
+  entity* (commands on a pawn, death, work/rest completion, farm progress) — it
+  needs a target field (named `entity`, the sole field of a tuple struct, or
+  `#[event_target]`; unit structs are rejected). Plain `Event` for global
+  happenings with no single target (`NewDayEvent`, `RebuildMapEvent`,
+  `ScheduleTaskEvent`, events carrying coordinates or a whole `CommandType`).
 
 ## 4. Commands as events
 

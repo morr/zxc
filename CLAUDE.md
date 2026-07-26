@@ -9,7 +9,6 @@ Skills hold the detail; this file holds the map. Load them — don't reconstruct
 - **`git` — MANDATORY before any git operation** (staging, committing, branching, rebasing, history inspection, conflict resolution). Blocking prerequisite: do NOT run git commands until it is loaded.
 - **`live-app` — before running the game** (`cargo run`, smoke-testing in the real app, querying the live world over BRP).
 - **`bevy` — when writing or debugging Bevy code.** Bevy 0.19 API facts that pre-0.19 training data gets wrong, plus this project's ECS conventions in depth.
-- **`message-to-event` — when adding an event** or choosing between `Event` and `EntityEvent`.
 
 ## Project Overview
 

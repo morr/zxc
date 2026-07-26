@@ -27,8 +27,8 @@ Never cite an API from memory when the answer is one `rg` away in the registry.
 
 ## 0.19 facts that get written wrong
 
-**Events are three different things.** Pick deliberately — details and this
-project's convention live in the `message-to-event` skill.
+**Events are three different things.** Pick deliberately — the `Event` vs
+`EntityEvent` rule is in `references/ecs_patterns.md` § 3.
 
 | Kind | Derive | Send | Receive | Register |
 |---|---|---|---|---|
