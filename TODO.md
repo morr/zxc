@@ -163,11 +163,11 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] `.add_systems(Update, close_on_esc.run_if(input_just_pressed(KeyCode::Escape)))`; внутреннюю проверку фокуса окна оставить.
+- [x] `.add_systems(Update, close_on_esc.run_if(input_just_pressed(KeyCode::Escape)))`; внутреннюю проверку фокуса окна оставить.
 
 **Критерии:**
 
-- [ ] Esc завершает игру как раньше (штатный выход через `AppExit`, см. `cf02951`); дамп в лог на выходе сохраняется.
+- [ ] Esc завершает игру как раньше (штатный выход через `AppExit`, см. `cf02951`); дамп в лог на выходе сохраняется. _(нужна ручная проверка: клавиатурный путь синтетическим вводом не покрывается — `ButtonInput` сбрасывается при потере фокуса окна)_
 
 ---
 
@@ -383,7 +383,7 @@ cargo clippy -- -D warnings
 - [~] A4 Мёртвый pathfinding-путь — отменено, синхронный путь оставлен
 - [x] A5 Паника в ai.rs
 - [x] A6 `viewport_to_world_2d`
-- [ ] A7 `close_on_esc` run condition
+- [x] A7 `close_on_esc` run condition (Esc — за ручной проверкой)
 - [ ] B1 `StateChangeEvent` → OnEnter/OnExit
 - [ ] B2 State-теги Commandable
 - [ ] B3 UI-текст: маркеры/Text/change detection
@@ -441,3 +441,8 @@ cargo clippy -- -D warnings
   для теста ставится через `world.mutate_components` по пути
   `.internal.physical_cursor_position` (физические пиксели). Синтетический клик
   при неактивном окне не проходит: `ButtonInput` сбрасывается при потере фокуса.
+- **A7.** Проверка Esc уехала в run condition, из тела ушли `Res<ButtonInput<KeyCode>>`
+  и флаг `is_quiting`; проверка фокуса окна осталась (Esc в неактивном окне игру не
+  закрывает). Дамп пешек/грядок нетронут — но теперь два тяжёлых запроса выполняются
+  не каждый кадр, а раз на нажатие. Смоук делался при параллельной правке репозитория
+  пользователем, поэтому проверка выхода по Esc — ручная.

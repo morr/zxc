@@ -1,5 +1,6 @@
 use bevy::app::AppExit;
 use bevy::ecs::error::FallbackErrorHandler;
+use bevy::input::common_conditions::input_just_pressed;
 // FPS is displayed via the Apple Metal HUD (env vars in zshrc);
 // uncomment to use the bevy overlay instead
 // #[cfg(feature = "debug_ui")]
@@ -100,7 +101,10 @@ fn main() {
             carryable::CarryablePlugin,
         ))
         .add_plugins((RemotePlugin::default(), RemoteHttpPlugin::default())) // bevy_debugger_mcp
-        .add_systems(Update, close_on_esc);
+        .add_systems(
+            Update,
+            close_on_esc.run_if(input_just_pressed(KeyCode::Escape)),
+        );
 
     // #[cfg(feature = "debug_ui")]
     // app.add_systems(PostStartup, offset_fps_overlay);
@@ -122,9 +126,11 @@ fn main() {
 //     }
 // }
 
+/// Вешается на `run_if(input_just_pressed(KeyCode::Escape))` — сама проверка
+/// клавиши в run condition, чтобы два тяжёлых диагностических запроса ниже
+/// не гонялись каждый кадр.
 pub fn close_on_esc(
-    focused_windows: Query<(Entity, &Window)>,
-    input: Res<ButtonInput<KeyCode>>,
+    focused_windows: Query<&Window>,
     pawns_query: Query<(
         Entity,
         &Pawn,
@@ -139,34 +145,24 @@ pub fn close_on_esc(
     farms_query: Query<(Entity, &Farm, &Workable)>,
     mut event_writer: MessageWriter<AppExit>,
 ) {
-    let mut is_quiting = false;
-
-    for (_window, focus) in focused_windows.iter() {
-        if !focus.focused {
-            continue;
-        }
-
-        if input.just_pressed(KeyCode::Escape) {
-            is_quiting = true;
-        }
+    if !focused_windows.iter().any(|window| window.focused) {
+        return;
     }
 
-    if is_quiting {
-        for (entity, pawn, movable, commandable, restable, feedable) in pawns_query.iter() {
-            info!("========== Pawn {:?} ==========", entity);
-            info!("{:?}", pawn);
-            info!(
-                "{:?} {:?} {:?} {:?}",
-                movable, commandable, restable, feedable,
-            );
-            info!("{:?}", movable);
-        }
-        for (entity, farm, workable) in farms_query.iter() {
-            info!("========== Farm {:?} ==========", entity);
-            info!("{:?}", farm);
-            info!("{:?}", workable);
-        }
-
-        event_writer.write(AppExit::Success);
+    for (entity, pawn, movable, commandable, restable, feedable) in pawns_query.iter() {
+        info!("========== Pawn {:?} ==========", entity);
+        info!("{:?}", pawn);
+        info!(
+            "{:?} {:?} {:?} {:?}",
+            movable, commandable, restable, feedable,
+        );
+        info!("{:?}", movable);
     }
+    for (entity, farm, workable) in farms_query.iter() {
+        info!("========== Farm {:?} ==========", entity);
+        info!("{:?}", farm);
+        info!("{:?}", workable);
+    }
+
+    event_writer.write(AppExit::Success);
 }
