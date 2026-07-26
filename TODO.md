@@ -23,7 +23,7 @@ cargo clippy -- -D warnings
 
 ## Сводный список
 
-**Фаза A — квази-баги и быстрые фиксы (S):**
+**Фаза A — квази-баги и быстрые фиксы (S):** (A4 отменён — см. пункт)
 - A1. Клики/hover проходят сквозь bevy_ui-панели в мир → guard по `HoverMap`
 - A2. `block_on(poll_once)` в поллинге pathfinding-тасков → `check_ready`
 - A3. `run_if` на `on_schedule_task` молча теряет события → убрать, аудит остальных гейтов
@@ -106,7 +106,13 @@ cargo clippy -- -D warnings
 
 - [x] На наблюдателях с эффектами уровня ресурсов гейтов нет; смоук — задачи назначаются, еда спавнится. _(за ~20 с игрового времени: 40 `ScheduleTaskEvent`, 44 `CommandCompleteEvent`, 27 `=> BeingWorked`, 2 `SpawnCarryableEvent`/`StoreCarryableEvent` на старте, 0 паник)_
 
-### A4. Удалить мёртвый синхронный pathfinding-путь
+### A4. Удалить мёртвый синхронный pathfinding-путь — ОТМЕНЕНО
+
+**Решение пользователя (26.07.2026): не делать, синхронный pathfinding оставить.**
+`PathfindRequestEvent`/`PathfindAnswerEvent` и наблюдатели `on_pathfinding_request`/
+`on_pathfinding_answer` остаются в коде как рабочий синхронный путь (сейчас без
+триггер-сайтов). Ниже — исходная постановка, для истории.
+
 
 **Проблема:** `PathfindRequestEvent` нигде не триггерится: его единственные упоминания — определение (`src/navigation/components/mod.rs:35`) и наблюдатель `on_pathfinding_request` (`src/navigation/systems.rs:53-70`), который в свою очередь — единственный источник `PathfindAnswerEvent` (`systems.rs:122-164`). Живой поток — `MoveToCommand → Movable::to_pathfinding_async` (`src/movable/components.rs:87-118`) → `PathfindingTask`. Логика обработки ответа продублирована между живым (`systems.rs:80-113`) и мёртвым (`systems.rs:130-163`) путями.
 
@@ -374,7 +380,7 @@ cargo clippy -- -D warnings
 - [x] A1 HoverMap-guard мирового ввода
 - [x] A2 `check_ready`
 - [x] A3 Гейты наблюдателей
-- [ ] A4 Мёртвый pathfinding-путь
+- [~] A4 Мёртвый pathfinding-путь — отменено, синхронный путь оставлен
 - [ ] A5 Паника в ai.rs
 - [ ] A6 `viewport_to_world_2d`
 - [ ] A7 `close_on_esc` run condition
