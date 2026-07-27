@@ -63,7 +63,7 @@ macro_rules! farm_states {
             fn add_new_state_component(&self, commands: &mut Commands, entity: Entity) {
                 match &self.state {
                     $(FarmState::$name $( ($match_field) )? => {
-                        commands.entity(entity).insert(farm_state::$name);
+                        farm_state::$name::set(commands, entity);
                     },)*
                 }
             }

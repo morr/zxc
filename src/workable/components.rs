@@ -104,7 +104,7 @@ macro_rules! workable_states {
             fn add_new_state_component(&self, commands: &mut Commands, entity: Entity) {
                 match &self.state {
                     $(WorkableState::$name $( ( $($match_field),* ) )? => {
-                        commands.entity(entity).insert(workable_state::$state_component_name);
+                        workable_state::$state_component_name::set(commands, entity);
                     },)*
                 }
             }

@@ -53,6 +53,7 @@ impl IntoIterator for CommandType {
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
 #[reflect(Component, InspectorOptions)]
+#[require(commandable_state::CommandableStateIdleTag)]
 pub struct Commandable {
     pub executing: Option<CommandType>,
     pub queue: VecDeque<CommandType>,
@@ -250,52 +251,34 @@ macro_rules! commandable_states {
             $($name),*
         }
 
-        // pub mod commandable_state {
-        //     use bevy::prelude::*;
-        //
-        //     $(
-        //         #[derive(Component, Debug, Reflect)]
-        //         pub struct $state_component_name;
-        //     )*
-        // }
+        pub mod commandable_state {
+            $crate::exclusive_state_tags!($($state_component_name),*);
+        }
 
         impl Commandable {
             pub fn change_state(
                 &mut self,
                 new_state: CommandableState,
                 entity: Entity,
-                _commands: &mut Commands
+                commands: &mut Commands
             ) -> CommandableState {
                 use std::mem;
                 log_state_change!("Commandable({:?}) state {:?} => {:?} executing={:?} queue={:?}", entity, self.state, new_state, self.executing, self.queue);
 
-                // self.remove_old_state_component(commands, entity);
                 let prev_state = mem::replace(&mut self.state, new_state);
-                // self.add_new_state_component(commands, entity);
-                // commands.trigger(log_event!(EntityStateChangeEvent(entity, self.state.clone())));
+                // the on_add hook of the new tag removes the old one
+                self.add_new_state_component(commands, entity);
 
                 prev_state
             }
 
-            // fn remove_old_state_component(&self, commands: &mut Commands, entity: Entity) {
-            //     // $(
-            //     //     commands.entity(entity).remove::<commandable_state::$state_component_name>();
-            //     // )*
-            //     match &self.state {
-            //         $(CommandableState::$name => {
-            //             commands.entity(entity).remove::<commandable_state::$state_component_name>();
-            //         },)*
-            //     }
-            // }
-            //
-            // fn add_new_state_component(&self, commands: &mut Commands, entity: Entity) {
-            //     match &self.state {
-            //         $(CommandableState::$name => {
-            //             commands.entity(entity).insert(commandable_state::$state_component_name);
-            //         },)*
-            //     }
-            // }
-
+            fn add_new_state_component(&self, commands: &mut Commands, entity: Entity) {
+                match &self.state {
+                    $(CommandableState::$name => {
+                        commandable_state::$state_component_name::set(commands, entity);
+                    },)*
+                }
+            }
         }
     };
 }
@@ -305,3 +288,88 @@ commandable_states!(
     (PendingExecution, CommandableStatePendingExecutionTag),
     (Executing, CommandableStateExecutingTag)
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::world::CommandQueue;
+
+    /// Применяет команды одним батчем, как это делает один прогон системы.
+    fn apply(world: &mut World, f: impl FnOnce(&mut Commands)) {
+        let mut queue = CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, world);
+            f(&mut commands);
+        }
+        queue.apply(world);
+        world.flush();
+    }
+
+    /// Два перехода состояния в одном флаше — обычное дело для `Commandable`
+    /// (`set_queue` → PendingExecution, затем `start_executing` → Executing).
+    /// Именно на этом сценарии ломался старый вариант с `on_add`-хуком:
+    /// отложенное удаление сиблингов срабатывало после обеих вставок и сносило
+    /// свежий тег, а машина состояний вставала.
+    #[test]
+    fn two_state_changes_in_one_flush_leave_exactly_one_tag() {
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+
+        apply(&mut world, |commands| {
+            commandable_state::CommandableStatePendingExecutionTag::set(commands, entity);
+            commandable_state::CommandableStateExecutingTag::set(commands, entity);
+        });
+
+        assert!(
+            !world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStatePendingExecutionTag>(),
+            "stale tag survived the second transition"
+        );
+        assert!(
+            world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStateExecutingTag>(),
+            "the tag of the final state is missing"
+        );
+    }
+
+    #[test]
+    fn state_tags_are_exclusive() {
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+
+        apply(&mut world, |commands| {
+            commandable_state::CommandableStateIdleTag::set(commands, entity)
+        });
+        apply(&mut world, |commands| {
+            commandable_state::CommandableStatePendingExecutionTag::set(commands, entity)
+        });
+
+        assert!(
+            !world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStateIdleTag>()
+        );
+        assert!(
+            world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStatePendingExecutionTag>()
+        );
+
+        apply(&mut world, |commands| {
+            commandable_state::CommandableStateExecutingTag::set(commands, entity)
+        });
+
+        assert!(
+            !world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStatePendingExecutionTag>()
+        );
+        assert!(
+            world
+                .entity(entity)
+                .contains::<commandable_state::CommandableStateExecutingTag>()
+        );
+    }
+}

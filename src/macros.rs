@@ -84,9 +84,15 @@ macro_rules! return_unless {
 }
 
 /// Generates unit tag components for a state machine group where at most one
-/// tag may be present on an entity at a time. Inserting any tag of the group
-/// removes its siblings via an `on_add` component hook, so the invariant holds
-/// at the ECS level no matter who inserts the tag. Tags are `immutable`.
+/// tag may be present on an entity at a time. Insert them **only** through the
+/// generated `Tag::set(commands, entity)`: it removes the sibling tags and
+/// inserts its own in the same `EntityCommands` batch, so two transitions in
+/// one frame leave exactly the tag of the last one. Tags are `immutable`.
+///
+/// An `on_add` hook cannot do this: a hook only gets a `DeferredWorld`, so its
+/// removal is queued and lands *after* a later insert, wiping the newer tag —
+/// the entity ends up with a stale tag or none at all, and its state machine
+/// deadlocks (this is what the old «tags seem unreliable» notes were about).
 ///
 /// Also generates `register_types(app)` for the group — call it from the
 /// owning plugin so the tags land in the type registry and become visible to
@@ -112,18 +118,21 @@ macro_rules! exclusive_state_tags {
     (@step [$($before:ident)*] | $cur:ident $(, $rest:ident)*) => {
         #[derive(bevy::prelude::Component, Debug, Default, bevy::prelude::Reflect)]
         #[reflect(Component)]
-        #[component(immutable, on_add = $cur::remove_sibling_tags)]
+        #[component(immutable)]
         pub struct $cur;
 
         impl $cur {
-            fn remove_sibling_tags(
-                mut world: bevy::ecs::world::DeferredWorld,
-                ctx: bevy::ecs::lifecycle::HookContext,
+            /// Exclusive insert: drops the sibling tags and adds this one within
+            /// the same command batch, so ordering holds even when several
+            /// transitions land in one frame.
+            pub fn set(
+                commands: &mut bevy::prelude::Commands,
+                entity: bevy::prelude::Entity,
             ) {
-                world
-                    .commands()
-                    .entity(ctx.entity)
-                    .remove::<($($before,)* $($rest,)*)>();
+                commands
+                    .entity(entity)
+                    .remove::<($($before,)* $($rest,)*)>()
+                    .insert($cur);
             }
         }
 

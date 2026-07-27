@@ -9,6 +9,7 @@ use crate::commandable::MoveToCommand;
 use crate::commandable::PickUpItemCommand;
 use crate::commandable::ToRestCommand;
 use crate::commandable::WorkOnCommand;
+use crate::commandable::commandable_state;
 use crate::feedable::Feedable;
 use crate::map::WorldTranslationHelper;
 use crate::movable::Movable;
@@ -48,7 +49,7 @@ fn ai_idle_pawns(
         ),
         (
             With<pawn_state::PawnStateIdleTag>,
-            // With<commandable_state::CommandableStateIdleTag>,
+            With<commandable_state::CommandableStateIdleTag>,
         ),
     >,
     mut workable_query: Query<&Transform>,

@@ -198,14 +198,15 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] Сгенерировать `commandable_state`-теги через `exclusive_state_tags!` (варианты Idle/PendingExecution/Executing — payload-free, ложатся на теги напрямую).
-- [ ] Вставку тега добавить в `Commandable::change_state` (`components.rs:263-278` — параметр `_commands` уже есть и не используется).
-- [ ] Вернуть фильтры: `With<CommandableStatePendingExecutionTag>` в `process_pending_commands`, idle-тег в выборку AI (`ai.rs:51`).
-- [ ] Удалить закомментированный код и пометки «unreliable».
+- [x] Сгенерировать `commandable_state`-теги через `exclusive_state_tags!` (варианты Idle/PendingExecution/Executing — payload-free, ложатся на теги напрямую).
+- [x] Вставку тега добавить в `Commandable::change_state` (`components.rs:263-278` — параметр `_commands` уже есть и не используется). _(+ `#[require(CommandableStateIdleTag)]` на `Commandable`, как у `Pawn`, иначе до первого перехода тега нет)_
+- [x] Вернуть фильтры: `With<CommandableStatePendingExecutionTag>` в `process_pending_commands`, idle-тег в выборку AI (`ai.rs:51`).
+- [x] Удалить закомментированный код и пометки «unreliable».
+- [x] **Сверх плана: починить сам механизм `exclusive_state_tags!`** — пометка «unreliable» оказалась верной, см. «Решения».
 
 **Критерии:**
 
-- [ ] Полный цикл команд жив (смоук: `MoveToCommand → … → CommandCompleteEvent` в логе, счётчики ненулевые); unit-тест эксклюзивности для новой группы по образцу пешечного.
+- [x] Полный цикл команд жив (смоук: `MoveToCommand → … → CommandCompleteEvent` в логе, счётчики ненулевые); unit-тест эксклюзивности для новой группы по образцу пешечного. _(за 20 с при speed 50: 75 `CommandCompleteEvent`, 43 `Idle => BeingWorked`, 0 паник; в любой момент ровно один тег; после паузы состояние и тег сходятся. Тестов теперь 4: эксклюзивность и «два перехода в одном флаше» для pawn и commandable)_
 
 **Риски:** найти места, где `state` меняется мимо `change_state` (grep по `state =`), до внедрения; двойная защита `ensure_state!` остаётся.
 
@@ -385,7 +386,7 @@ cargo clippy -- -D warnings
 - [x] A6 `viewport_to_world_2d`
 - [x] A7 `close_on_esc` run condition (Esc — за ручной проверкой)
 - [x] B1 `StateChangeEvent` → OnEnter/OnExit
-- [ ] B2 State-теги Commandable
+- [x] B2 State-теги Commandable (+ починка `exclusive_state_tags!`)
 - [ ] B3 UI-текст: маркеры/Text/change detection
 - [ ] B4 Hover/pressed на кнопках
 - [ ] B5 SubStates
@@ -454,3 +455,16 @@ cargo clippy -- -D warnings
   `OnExit`/`OnEnter`, так что в `OnEnter(X)` ресурс уже равен X.
   Приём для смоука: `world.trigger_event` с `bevy_ui_widgets::Activate` и entity кнопки
   дёргает наблюдатель тумблера напрямую — не нужен ни фокус окна, ни синтетический ввод.
+- **B2.** Посылка задачи («hook-based `exclusive_state_tags!` доказанно надёжен, пометка
+  „unreliable“ устарела») оказалась **неверной**. Хук получает только `DeferredWorld`,
+  поэтому удаление сиблингов уходит в очередь команд и применяется **после** более
+  поздней вставки — свежий тег сносится. Живой смоук с включённым фильтром показал
+  ровно это: `Commandable.state = Idle`, а на сущности висит `PendingExecutionTag`,
+  оба потребителя мимо (`ai_idle_pawns` ждёт idle-тег, `process_pending_commands`
+  отсекается `continue_unless!`) → пешка встала навсегда. Починка: хук убран,
+  эксклюзивность делает сгенерированный `Tag::set(commands, entity)` —
+  `remove::<(сиблинги)>().insert(Self)` одним батчем, порядок сохраняется при любом
+  числе переходов за кадр. Все четыре группы (pawn/commandable/workable/farm) ходят
+  через `set`. Расхождение «состояние ↔ тег» на один кадр остаётся by design (поле
+  меняется сразу, тег — на флаше), поэтому guard-макросы `ensure_state!`/`continue_unless!`
+  оставлены как вторая линия.

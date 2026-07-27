@@ -2,6 +2,7 @@ use crate::commandable::CommandCompleteEvent;
 use crate::commandable::Commandable;
 use crate::commandable::CommandableState;
 use crate::commandable::ExternalCommandInterruptEvent;
+use crate::commandable::commandable_state;
 use crate::pawn::Pawn;
 use crate::pawn::PawnState;
 use crate::prelude::*;
@@ -9,8 +10,7 @@ pub fn process_pending_commands(
     mut commands: Commands,
     mut commandable_query: Query<
         (Entity, &mut Commandable, Option<&mut Pawn>),
-        // component tags seems to be working unreliable
-        // With<commandable_state::CommandableStatePendingExecutionTag>,
+        With<commandable_state::CommandableStatePendingExecutionTag>,
     >,
 ) {
     for (entity, mut commandable, maybe_pawn) in &mut commandable_query {
@@ -29,15 +29,10 @@ pub fn process_pending_commands(
 pub fn on_command_complete(
     event: On<CommandCompleteEvent>,
     mut commands: Commands,
+    // Фильтры по тегам тут не нужны: запрос точечный (`get_mut` по сущности
+    // события), а `ensure_state!`/`return_unless!` ниже не только гасят, но и
+    // логируют несовпадение состояния.
     mut pawn_query: Query<(Option<&mut Pawn>, &Commandable)>,
-    // component tags seems to be working unreliable
-    // mut pawn_query: Query<
-    //     (Option<&mut Pawn>, &Commandable),
-    //     (
-    //         With<commandable_state::CommandableStateIdleTag>,
-    //         With<pawn_state::PawnStateExecutingCommandTag>,
-    //     ),
-    // >,
 ) {
     // println!("{:?}", CommandCompleteEvent(*entity));
 
@@ -53,14 +48,6 @@ pub fn on_interrupt_command(
     event: On<ExternalCommandInterruptEvent>,
     mut commands: Commands,
     mut pawn_query: Query<(Option<&Pawn>, &mut Commandable)>,
-    // component tags seems to be working unreliable
-    // mut pawn_query: Query<
-    //     (Option<&Pawn>, &mut Commandable),
-    //     (
-    //         With<commandable_state::CommandableStateIdleTag>,
-    //         With<pawn_state::PawnStateExecutingCommandTag>,
-    //     ),
-    // >,
 ) {
     if let Ok((Some(pawn), mut commandable)) = pawn_query.get_mut(event.entity) {
         ensure_state!(fn: PawnState::ExecutingCommand, pawn.state);

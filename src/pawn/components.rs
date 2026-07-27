@@ -101,7 +101,7 @@ macro_rules! pawn_states {
             fn add_new_state_component(&self, commands: &mut Commands, entity: Entity) {
                 match &self.state {
                     $(PawnState::$name => {
-                        commands.entity(entity).insert(pawn_state::$state_component_name);
+                        pawn_state::$state_component_name::set(commands, entity);
                     },)*
                 }
             }
@@ -135,16 +135,30 @@ pub enum PawnDeathReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::world::CommandQueue;
+
+    /// Применяет команды одним батчем, как это делает один прогон системы.
+    fn apply(world: &mut World, f: impl FnOnce(&mut Commands)) {
+        let mut queue = CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, world);
+            f(&mut commands);
+        }
+        queue.apply(world);
+        world.flush();
+    }
 
     #[test]
     fn state_tags_are_exclusive() {
         let mut world = World::new();
+        let entity = world.spawn_empty().id();
 
-        let entity = world.spawn(pawn_state::PawnStateIdleTag).id();
-        world
-            .entity_mut(entity)
-            .insert(pawn_state::PawnStateExecutingCommandTag);
-        world.flush();
+        apply(&mut world, |commands| {
+            pawn_state::PawnStateIdleTag::set(commands, entity)
+        });
+        apply(&mut world, |commands| {
+            pawn_state::PawnStateExecutingCommandTag::set(commands, entity)
+        });
 
         assert!(
             !world
@@ -157,10 +171,9 @@ mod tests {
                 .contains::<pawn_state::PawnStateExecutingCommandTag>()
         );
 
-        world
-            .entity_mut(entity)
-            .insert(pawn_state::PawnStateDeadTag);
-        world.flush();
+        apply(&mut world, |commands| {
+            pawn_state::PawnStateDeadTag::set(commands, entity)
+        });
 
         assert!(
             !world
@@ -171,6 +184,29 @@ mod tests {
             world
                 .entity(entity)
                 .contains::<pawn_state::PawnStateDeadTag>()
+        );
+    }
+
+    /// Тот же сценарий, что ломал `Commandable`: два перехода в одном флаше.
+    #[test]
+    fn two_state_changes_in_one_flush_leave_exactly_one_tag() {
+        let mut world = World::new();
+        let entity = world.spawn_empty().id();
+
+        apply(&mut world, |commands| {
+            pawn_state::PawnStateExecutingCommandTag::set(commands, entity);
+            pawn_state::PawnStateIdleTag::set(commands, entity);
+        });
+
+        assert!(
+            !world
+                .entity(entity)
+                .contains::<pawn_state::PawnStateExecutingCommandTag>()
+        );
+        assert!(
+            world
+                .entity(entity)
+                .contains::<pawn_state::PawnStateIdleTag>()
         );
     }
 }

@@ -131,17 +131,7 @@ fn main() {
 /// не гонялись каждый кадр.
 pub fn close_on_esc(
     focused_windows: Query<&Window>,
-    pawns_query: Query<(
-        Entity,
-        &Pawn,
-        &Movable,
-        &Commandable,
-        &Restable,
-        &Feedable,
-        // Option<&commandable_state::CommandableStateIdleTag>,
-        // Option<&commandable_state::CommandableStatePendingExecutionTag>,
-        // Option<&commandable_state::CommandableStateExecutingTag>,
-    )>,
+    pawns_query: Query<(Entity, &Pawn, &Movable, &Commandable, &Restable, &Feedable)>,
     farms_query: Query<(Entity, &Farm, &Workable)>,
     mut event_writer: MessageWriter<AppExit>,
 ) {
