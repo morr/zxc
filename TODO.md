@@ -428,7 +428,7 @@ cargo clippy -- -D warnings
 
 ### D6. `pathfinding/duration_ms` без ожидания лока
 
-`started_at` берётся до `navmesh.read()` (`src/movable/components.rs:118`), т.е. метрика включает ожидание RwLock, а док `PathfindingResult.duration` обещает «сколько занял сам поиск». Брать `Instant` после захвата лока.
+`started_at` берётся до `navmesh.read()` (`src/movable/components.rs:118`), т.е. метрика включает ожидание RwLock, а док `PathfindingResult.duration` обещает «сколько занял сам поиск». Брать `Instant` после захвата лока. — **сделано**
 
 ### D7. Синхронизация `MapGeneratorConfig` с `RootConfig`
 
@@ -479,7 +479,7 @@ cargo clippy -- -D warnings
 - [x] D3 Оккупация первый/последний
 - [x] D4 SimPosition в сим-логике
 - [x] D5 Смерть пешки роняет инвентарь
-- [ ] D6 duration без лока
+- [x] D6 duration без лока
 - [ ] D7 Синхронизация MapGeneratorConfig
 
 ## Решения

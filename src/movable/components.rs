@@ -115,8 +115,9 @@ impl Movable {
 
         let navmesh_arc_clone = arc_navmesh.0.clone();
         let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
-            let started_at = std::time::Instant::now();
             let navmesh = navmesh_arc_clone.read().unwrap();
+            // после захвата лока: метрика — сам поиск, без ожидания RwLock
+            let started_at = std::time::Instant::now();
 
             PathfindingResult {
                 start_tile,
