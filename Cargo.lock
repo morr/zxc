@@ -6904,4 +6904,5 @@ dependencies = [
  "rand_distr 0.5.1",
  "ron 0.8.1",
  "serde",
+ "serde_json",
 ]
