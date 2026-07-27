@@ -1,14 +1,19 @@
 use crate::assets::AssetsCollection;
 use crate::assets::MeshesCollection;
+use crate::carryable::CarriedBy;
 use crate::carryable::Carryable;
 use crate::carryable::CarryableFoodMarker;
 use crate::carryable::CarryableKind;
+use crate::carryable::Carrying;
 use crate::carryable::FoodStock;
 use crate::carryable::MergeCarryablesEvent;
 use crate::carryable::SpawnCarryableEvent;
 use crate::carryable::StoreCarryableEvent;
 use crate::map::WorldTranslationHelper;
+use crate::movable::SimPosition;
 use crate::navigation::ArcNavmesh;
+use crate::pawn::Pawn;
+use crate::pawn::PawnDeathEvent;
 use crate::prelude::*;
 use crate::structure::Storage;
 use crate::structure::find_nearest_storage;
@@ -136,5 +141,52 @@ pub fn on_merge_carryable(
             grid_tile.y,
         );
         break;
+    }
+}
+
+/// Мёртвая пешка не despawn'ится, поэтому инвентарь надо выронить явно: у
+/// переносимого предмета нет ни меша, ни оккупации, а его количество вычтено из
+/// `FoodStock` при подборе — без сброса еда навсегда утекала бы из экономики.
+#[allow(clippy::too_many_arguments)]
+pub fn on_pawn_death_drop_carried_items(
+    event: On<PawnDeathEvent>,
+    mut commands: Commands,
+    pawn_query: Query<(&SimPosition, &Carrying), With<Pawn>>,
+    carryable_query: Query<(&Carryable, &CarriedBy)>,
+    assets_collection: Res<AssetsCollection>,
+    meshes_collection: Res<MeshesCollection>,
+    arc_navmesh: ResMut<ArcNavmesh>,
+    mut food_stock: ResMut<FoodStock>,
+) {
+    let PawnDeathEvent { entity, .. } = *event;
+
+    // Нет `Carrying` — нечего ронять.
+    let Ok((sim_position, carrying)) = pawn_query.get(entity) else {
+        return;
+    };
+    let grid_tile = sim_position.world_pos_to_grid();
+
+    for &carryable_entity in carrying.entities() {
+        // Живая связь `Carrying` на despawn'нутый предмет — нарушенный
+        // инвариант отношений, его глушить нельзя (та же граница, что в
+        // `drop_carried_item_command`).
+        let (carryable, carried_by) = carryable_query.get(carryable_entity).unwrap_or_else(|_| {
+            panic!(
+                "Failed to get query result for carryable_entity {:?} while dead pawn {:?} is carrying it",
+                carryable_entity, entity
+            )
+        });
+
+        carryable.drop_off(
+            carryable_entity,
+            Some(carried_by),
+            entity,
+            grid_tile,
+            &mut commands,
+            &assets_collection,
+            &meshes_collection,
+            &mut arc_navmesh.write(),
+            &mut food_stock,
+        );
     }
 }

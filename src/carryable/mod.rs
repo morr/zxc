@@ -3,7 +3,8 @@ mod components;
 mod systems;
 pub use self::components::*;
 use self::systems::{
-    on_merge_carryable, on_spawn_carryable, on_store_carryable, spawn_initial_items,
+    on_merge_carryable, on_pawn_death_drop_carried_items, on_spawn_carryable, on_store_carryable,
+    spawn_initial_items,
 };
 
 pub struct CarryablePlugin;
@@ -27,6 +28,7 @@ impl Plugin for CarryablePlugin {
             .add_observer(on_spawn_carryable)
             .add_observer(on_store_carryable)
             .add_observer(on_merge_carryable)
+            .add_observer(on_pawn_death_drop_carried_items)
             .add_systems(OnExit(AppState::Loading), spawn_initial_items);
     }
 }
