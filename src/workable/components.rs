@@ -94,7 +94,7 @@ macro_rules! workable_states {
                 log_state_change!("Workable({:?}).state {:?} => {:?}", entity, self.state, new_state);
 
                 let prev_state = mem::replace(&mut self.state, new_state);
-                // the on_add hook of the new tag removes the old one
+                // Tag::set removes the sibling tags in the same command batch
                 self.add_new_state_component(commands, entity);
                 // commands.trigger(log_event!(EntityStateChangeEvent(entity, self.state.clone())));
 

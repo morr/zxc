@@ -11,9 +11,10 @@ pub struct CarryablePlugin;
 impl Plugin for CarryablePlugin {
     fn build(&self, app: &mut App) {
         // Без гейта по состоянию: эти наблюдатели ведут учёт мира (FoodStock,
-        // TasksQueue, оккупация навмеша), а `spawn_initial_items` триггерит
-        // `SpawnCarryableEvent` ещё в `OnExit(Loading)` — потерянное событие
-        // означало бы недосчитанную еду и висящую оккупацию.
+        // TasksQueue, оккупация навмеша), который должен сходиться в любом
+        // состоянии, а событие может прийти в любой момент (в т.ч. по BRP) —
+        // потерянное на `run_if(false)` событие означало бы недосчитанную еду
+        // и висящую оккупацию.
         app.register_type::<Carryable>()
             .register_type::<CarryableFoodMarker>()
             .register_type::<CarriedBy>()
