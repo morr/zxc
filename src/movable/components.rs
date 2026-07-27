@@ -24,11 +24,28 @@ pub struct MovableStateMovingTag;
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
 #[reflect(Component, InspectorOptions)]
+#[require(SimPosition, PreviousSimPosition)]
 pub struct Movable {
     pub speed: f32,
     pub path: VecDeque<IVec2>,
     pub state: MovableState,
 }
+
+/// Позиция сущности в симуляции — источник истины для движения. Двигается в
+/// `FixedUpdate`, тогда как `Transform` — только визуальное представление,
+/// которое интерполируется между двумя фиксированными шагами.
+///
+/// Начальное значение берётся из `Transform` наблюдателем `On<Add, Movable>`:
+/// спавн-сайты задают позицию именно трансформом.
+#[derive(Component, Debug, Default, Deref, DerefMut, Reflect)]
+#[reflect(Component)]
+pub struct SimPosition(pub Vec2);
+
+/// Значение `SimPosition` на прошлом фиксированном шаге — второй конец
+/// интерполяции.
+#[derive(Component, Debug, Default, Deref, DerefMut, Reflect)]
+#[reflect(Component)]
+pub struct PreviousSimPosition(pub Vec2);
 
 #[derive(EntityEvent, Debug, Clone)]
 pub struct MovableReachedDestinationEvent {
