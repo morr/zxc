@@ -10,12 +10,13 @@ pub struct RestablePlugin;
 
 impl Plugin for RestablePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, progress_fatigue.run_if(in_state(AppState::Playing)));
+        app.register_type::<Restable>()
+            .add_systems(Update, progress_fatigue.run_if(in_state(AppState::Playing)));
     }
 }
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 pub struct Restable {
     pub fatigue: f32,
     pub state: RestableState,

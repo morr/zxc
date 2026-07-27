@@ -14,6 +14,8 @@ pub struct StructurePlugin;
 
 impl Plugin for StructurePlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Storage>();
+
         app.add_plugins((BedPlugin, FarmPlugin)).add_systems(
             OnExit(AppState::Loading),
             (

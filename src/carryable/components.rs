@@ -12,11 +12,13 @@ pub enum CarryableKind {
 /// component == "item is in inventory"; kind/amount stay on the item itself.
 /// Despawning either side cleans the relationship up automatically.
 #[derive(Component, Reflect)]
+#[reflect(Component)]
 #[relationship(relationship_target = Carrying)]
 pub struct CarriedBy(pub Entity);
 
 /// On a Pawn: items it is carrying.
 #[derive(Component, Reflect, Debug)]
+#[reflect(Component)]
 #[relationship_target(relationship = CarriedBy)]
 pub struct Carrying(Vec<Entity>);
 
@@ -31,9 +33,11 @@ impl Carrying {
 }
 
 #[derive(Component, Reflect, Default)]
+#[reflect(Component)]
 pub struct CarryableFoodMarker;
 
 #[derive(Component, Reflect, Debug, Clone)]
+#[reflect(Component)]
 pub struct Carryable {
     pub kind: CarryableKind,
     pub amount: u32,
@@ -134,7 +138,8 @@ impl Carryable {
     }
 }
 
-#[derive(Event, Debug)]
+#[derive(Event, Debug, Reflect)]
+#[reflect(Event)]
 pub struct SpawnCarryableEvent {
     pub kind: CarryableKind,
     pub amount: u32,
@@ -155,7 +160,8 @@ pub struct MergeCarryablesEvent {
     pub merge_into_entities: Vec<Entity>,
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Reflect)]
+#[reflect(Resource)]
 pub struct FoodStock {
     pub amount: u32,
 }

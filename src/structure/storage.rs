@@ -4,6 +4,7 @@ use crate::navigation::Navmesh;
 use crate::prelude::*;
 use crate::structure::STORAGE_SIZE;
 #[derive(Component, Reflect, Default)]
+#[reflect(Component)]
 #[require(Name = Name::new("Storage"), Sprite, Transform)]
 pub struct Storage;
 

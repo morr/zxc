@@ -12,7 +12,7 @@ use bevy_inspector_egui::prelude::ReflectInspectorOptions;
 use rand::Rng;
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 #[require(
     pawn_state::PawnStateIdleTag,
     Commandable,
@@ -119,7 +119,8 @@ pawn_states!(
 #[derive(Component)]
 pub struct PawnStateText;
 
-#[derive(EntityEvent, Debug)]
+#[derive(EntityEvent, Debug, Reflect)]
+#[reflect(Event)]
 pub struct PawnDeathEvent {
     pub entity: Entity,
     pub reason: PawnDeathReason,

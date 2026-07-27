@@ -6,6 +6,11 @@ pub struct BedPlugin;
 
 impl Plugin for BedPlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Bed>()
+            .register_type::<BedOwnedBy>()
+            .register_type::<OwnedBed>()
+            .register_type::<AvailableBeds>();
+
         app.init_resource::<AvailableBeds>()
             .add_observer(on_bed_claimed)
             .add_observer(on_bed_unclaimed);
@@ -20,7 +25,8 @@ fn on_bed_unclaimed(_event: On<Remove, BedOwnedBy>, mut available_beds: ResMut<A
     available_beds.increment();
 }
 
-#[derive(Resource, Debug, Deref, DerefMut, Default)]
+#[derive(Resource, Debug, Deref, DerefMut, Default, Reflect)]
+#[reflect(Resource)]
 pub struct AvailableBeds(pub u32);
 
 impl AvailableBeds {
@@ -34,6 +40,7 @@ impl AvailableBeds {
 }
 
 #[derive(Component, Reflect, Default)]
+#[reflect(Component)]
 #[require(Name = Name::new("Bed"), Sprite, Transform)]
 pub struct Bed {}
 
@@ -46,11 +53,13 @@ pub struct Bed {}
 /// flush can race for one bed; the later insert wins and the loser simply
 /// re-claims on its next rest cycle.
 #[derive(Component, Reflect)]
+#[reflect(Component)]
 #[relationship(relationship_target = OwnedBed)]
 pub struct BedOwnedBy(pub Entity);
 
 /// On a Pawn: the bed claimed by it (at most one in practice).
 #[derive(Component, Reflect, Debug)]
+#[reflect(Component)]
 #[relationship_target(relationship = BedOwnedBy)]
 pub struct OwnedBed(Vec<Entity>);
 

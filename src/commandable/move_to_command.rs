@@ -13,13 +13,16 @@ pub struct MoveToCommandPlugin;
 
 impl Plugin for MoveToCommandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(execute_command.run_if(in_state(AppState::Playing)))
+        // reflect-registered event: can be triggered over BRP
+        app.register_type::<MoveToCommand>()
+            .add_observer(execute_command.run_if(in_state(AppState::Playing)))
             .add_observer(on_internal_interrupt.run_if(in_state(AppState::Playing)))
             .add_observer(on_movable_reached_destination.run_if(in_state(AppState::Playing)));
     }
 }
 
 #[derive(EntityEvent, Debug, Clone, Reflect, PartialEq, Eq)]
+#[reflect(Event)]
 pub struct MoveToCommand {
     #[event_target]
     pub commandable_entity: Entity,

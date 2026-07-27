@@ -18,7 +18,8 @@ impl Plugin for FeedablePlugin {
     fn build(&self, app: &mut App) {
         // Без гейта: наблюдатель despawn'ит съеденную еду и чистит оккупацию
         // навмеша — потеря события оставила бы фантомного оккупанта.
-        app.add_observer(on_food_consumed)
+        app.register_type::<Feedable>()
+            .add_observer(on_food_consumed)
             .add_systems(Update, progress_hunger.run_if(in_state(AppState::Playing)));
     }
 }
@@ -27,7 +28,7 @@ const HUNGER_FULL: f32 = 100.;
 const HUNGER_DEATH: f32 = 0.;
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 pub struct Feedable {
     pub hunger: f32,
 }

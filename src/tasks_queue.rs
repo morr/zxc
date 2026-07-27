@@ -10,12 +10,16 @@ impl Plugin for TasksQueuePlugin {
         // в момент `trigger` теряет событие навсегда. Очередь задач инертна, пока
         // AI не работает, поэтому гейт ничего не защищал — только рисковал потерять
         // задачи, запланированные при постройке мира (`OnExit(Loading)`).
-        app.init_resource::<TasksQueue>()
+        app.register_type::<TasksQueue>()
+            // reflect-registered event: can be triggered over BRP
+            .register_type::<ScheduleTaskEvent>()
+            .init_resource::<TasksQueue>()
             .add_observer(on_schedule_task);
     }
 }
 
-#[derive(Default, Resource)]
+#[derive(Default, Resource, Reflect)]
+#[reflect(Resource)]
 pub struct TasksQueue {
     pub tasks: VecDeque<Task>,
 }
@@ -70,7 +74,8 @@ pub enum QueuingType {
     PushFront,
 }
 
-#[derive(Event, Debug)]
+#[derive(Event, Debug, Reflect)]
+#[reflect(Event)]
 pub struct ScheduleTaskEvent(pub Task, pub QueuingType);
 
 impl ScheduleTaskEvent {

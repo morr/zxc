@@ -8,6 +8,9 @@ pub struct MovablePlugin;
 
 impl Plugin for MovablePlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Movable>()
+            .register_type::<MovableStateMovingTag>();
+
         app.add_observer(on_pawn_death_stop_movement.run_if(in_state(AppState::Playing)))
             .add_systems(
                 Update,

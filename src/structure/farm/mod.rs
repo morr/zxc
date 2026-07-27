@@ -12,6 +12,9 @@ pub struct FarmPlugin;
 
 impl Plugin for FarmPlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Farm>();
+        farm_state::register_types(app);
+
         app.add_observer(on_new_day_schedule_farm_tending.run_if(in_state(AppState::Playing)))
             // Без гейта: наблюдатель правит `TasksQueue` (снимает и заводит
             // работы по грядке), а первое состояние грядки выставляется при

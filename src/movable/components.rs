@@ -20,11 +20,12 @@ pub enum MovableState {
 }
 
 #[derive(Component, Default, Reflect)]
+#[reflect(Component)]
 #[component(immutable)]
 pub struct MovableStateMovingTag;
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 pub struct Movable {
     pub speed: f32,
     pub path: VecDeque<IVec2>,

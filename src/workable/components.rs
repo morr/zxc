@@ -4,7 +4,7 @@ use crate::prelude::*;
 use bevy_inspector_egui::prelude::InspectorOptions;
 use bevy_inspector_egui::prelude::ReflectInspectorOptions;
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 pub struct Workable {
     pub state: WorkableState,
     pub work_kind: Option<WorkKind>,

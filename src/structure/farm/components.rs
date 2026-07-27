@@ -94,6 +94,7 @@ farm_states!(
 );
 
 #[derive(Component, Debug, Reflect)]
+#[reflect(Component)]
 #[require(Name = Name::new("Farm"), farm_state::NotPlanted)]
 pub struct Farm {
     pub state: FarmState,

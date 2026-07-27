@@ -87,13 +87,31 @@ macro_rules! return_unless {
 /// tag may be present on an entity at a time. Inserting any tag of the group
 /// removes its siblings via an `on_add` component hook, so the invariant holds
 /// at the ECS level no matter who inserts the tag. Tags are `immutable`.
+///
+/// Also generates `register_types(app)` for the group — call it from the
+/// owning plugin so the tags land in the type registry and become visible to
+/// BRP (`filter.with` works without it, but `world.list_components` on an
+/// entity and the inspector do not).
 #[macro_export]
 macro_rules! exclusive_state_tags {
     ($($tag:ident),+ $(,)?) => {
+        // `#[reflect(Component)]` resolves `ReflectComponent` at the expansion
+        // site; the consumer modules (`pawn_state`, `farm_state`, …) do not
+        // import it. Import once per invocation, in this rule and not in the
+        // recursive `@step` one, or the name is imported N times.
+        #[allow(unused_imports)]
+        use bevy::ecs::reflect::ReflectComponent;
+
         $crate::exclusive_state_tags!(@step [] | $($tag),+);
+
+        /// Registers every tag of this group in the app type registry.
+        pub fn register_types(app: &mut bevy::app::App) {
+            $(app.register_type::<$tag>();)+
+        }
     };
     (@step [$($before:ident)*] | $cur:ident $(, $rest:ident)*) => {
         #[derive(bevy::prelude::Component, Debug, Default, bevy::prelude::Reflect)]
+        #[reflect(Component)]
         #[component(immutable, on_add = $cur::remove_sibling_tags)]
         pub struct $cur;
 

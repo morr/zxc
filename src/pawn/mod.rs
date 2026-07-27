@@ -12,6 +12,11 @@ pub struct PawnPlugin;
 
 impl Plugin for PawnPlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Pawn>()
+            // reflect-registered event: can be triggered over BRP
+            .register_type::<PawnDeathEvent>();
+        pawn_state::register_types(app);
+
         app.add_observer(on_pawn_death.run_if(in_state(AppState::Playing)))
             .add_observer(on_new_day_age_pawns.run_if(in_state(AppState::Playing)))
             .add_observer(on_pawn_entity_state_change.run_if(in_state(AppState::Playing)))

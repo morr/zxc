@@ -52,7 +52,7 @@ impl IntoIterator for CommandType {
 }
 
 #[derive(Component, Debug, InspectorOptions, Reflect)]
-#[reflect(InspectorOptions)]
+#[reflect(Component, InspectorOptions)]
 pub struct Commandable {
     pub executing: Option<CommandType>,
     pub queue: VecDeque<CommandType>,

@@ -21,6 +21,8 @@ pub struct CommandablePlugin;
 
 impl Plugin for CommandablePlugin {
     fn build(&self, app: &mut App) {
+        app.register_type::<Commandable>();
+
         app.add_plugins((
             CompleteTaskCommandPlugin,
             DropCarriedItemCommandPlugin,
