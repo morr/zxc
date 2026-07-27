@@ -40,6 +40,44 @@ mod config_tests {
         app.update();
         assert_eq!(resting_before, config().restable.resting_cost_per_second);
     }
+
+    /// Map generation reads a separate `MapGeneratorConfig` resource clone, so
+    /// a runtime edit of `RootConfig.map_generator` must be carried over to it.
+    #[test]
+    fn runtime_config_edit_reaches_map_generator_clone() {
+        use zxc::config::MapGeneratorConfig;
+
+        let mut app = App::new();
+        app.insert_resource(config().clone())
+            .insert_resource(config().map_generator.clone())
+            .add_systems(
+                Update,
+                on_root_config_changed.run_if(resource_changed::<RootConfig>),
+            );
+        app.update();
+
+        let frequency = app
+            .world()
+            .resource::<MapGeneratorConfig>()
+            .general_noise
+            .frequency;
+
+        app.world_mut()
+            .resource_mut::<RootConfig>()
+            .map_generator
+            .general_noise
+            .frequency = frequency * 2.0;
+        app.update();
+
+        assert_eq!(
+            app.world()
+                .resource::<MapGeneratorConfig>()
+                .general_noise
+                .frequency,
+            frequency * 2.0,
+            "the MapGeneratorConfig clone must be synced from RootConfig"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -432,7 +432,7 @@ cargo clippy -- -D warnings
 
 ### D7. Синхронизация `MapGeneratorConfig` с `RootConfig`
 
-`src/map/mod.rs:14` вставляет клон `config().map_generator`; `on_root_config_changed` пересчитывает снапшот, но клон не трогает — BRP-правка `RootConfig.map_generator` ничего не меняет, вопреки заявке c13396d. Синхронизировать клон при изменении `RootConfig` (источник истины — `RootConfig`; локальные правки из noise-UI при этом перезаписываются — задокументировать).
+`src/map/mod.rs:14` вставляет клон `config().map_generator`; `on_root_config_changed` пересчитывает снапшот, но клон не трогает — BRP-правка `RootConfig.map_generator` ничего не меняет, вопреки заявке c13396d. Синхронизировать клон при изменении `RootConfig` (источник истины — `RootConfig`; локальные правки из noise-UI при этом перезаписываются — задокументировать). — **сделано**: клон обновляется прямо в `on_root_config_changed` через `set_if_neq` (ресурс опционален — в тестах его может не быть); тест в `tests/config.rs`.
 
 ### Заметки ревью (не задачи)
 
@@ -480,7 +480,7 @@ cargo clippy -- -D warnings
 - [x] D4 SimPosition в сим-логике
 - [x] D5 Смерть пешки роняет инвентарь
 - [x] D6 duration без лока
-- [ ] D7 Синхронизация MapGeneratorConfig
+- [x] D7 Синхронизация MapGeneratorConfig
 
 ## Решения
 

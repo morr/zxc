@@ -111,7 +111,7 @@ pub struct DebugConfig {
     pub noise_state: DebugNoiseState,
 }
 
-#[derive(Resource, Reflect, Deserialize, Serialize, Clone, Debug)]
+#[derive(Resource, Reflect, Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[reflect(Resource)]
 pub struct MapGeneratorConfig {
     pub auto_generate: bool,
@@ -120,7 +120,7 @@ pub struct MapGeneratorConfig {
     pub props_noise: PerlinNoiseConfig,
 }
 
-#[derive(Reflect, Deserialize, Serialize, Clone, Debug)]
+#[derive(Reflect, Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct PerlinNoiseConfig {
     pub frequency: f64,
     pub octaves: usize,
@@ -288,9 +288,23 @@ impl FeedableConfig {
 /// runtime (inspector / BRP) and re-publishes the `config()` snapshot from it.
 /// `bypass_change_detection` prevents the write from re-triggering the
 /// `resource_changed` run condition forever.
-pub fn on_root_config_changed(mut config: ResMut<RootConfig>) {
+///
+/// Генерация карты читает не снапшот, а отдельный ресурс-клон
+/// `MapGeneratorConfig` (в него же пишет noise-UI) — правку доносим и до него,
+/// иначе редактирование `RootConfig.map_generator` не имело бы эффекта.
+/// Источник истины — `RootConfig`: локальные правки noise-UI перезаписываются
+/// следующей правкой корневого конфига.
+pub fn on_root_config_changed(
+    mut config: ResMut<RootConfig>,
+    mut map_generator_config: Option<ResMut<MapGeneratorConfig>>,
+) {
     let config = config.bypass_change_detection();
     config.calculate_derived_fields();
     apply_global_config(config.clone());
+
+    if let Some(map_generator_config) = map_generator_config.as_mut() {
+        map_generator_config.set_if_neq(config.map_generator.clone());
+    }
+
     info!("RootConfig changed, derived fields recalculated and republished");
 }
