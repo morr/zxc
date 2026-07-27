@@ -8,12 +8,15 @@ use crate::structure::FarmState;
 use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
-use crate::ui::property_text_bundle;
+use crate::ui::marked_property_text_bundle;
 use crate::ui::render_entity_component_node_bunlde;
 use crate::ui::render_entity_node_bunlde;
 use crate::workable::Workable;
+/// Маркер корня панели; сущность-источник носят текстовые ноды, здесь она
+/// остаётся для отладки (инспектор, BRP).
 #[derive(Component)]
 pub struct FarmUIMarker {
+    #[allow(dead_code)]
     farm_id: Entity,
 }
 
@@ -27,23 +30,27 @@ impl TargetEntityUiMarker for FarmUIMarker {
 pub struct FarmComponentUIMarker {}
 
 #[derive(Component, Default)]
-pub struct FarmStateTextUIMarker {}
-#[derive(Component, Default)]
-pub struct FarmTendingsTextUIMarker {}
-#[derive(Component, Default)]
-pub struct FarmYieldTextUIMarker {}
-
-#[derive(Component, Default)]
 pub struct WorkableComponentUIMarker {}
 
-#[derive(Component, Default)]
-pub struct WorkableStateTextUIMarker {}
-#[derive(Component, Default)]
-pub struct WorkableWorkKindTextUIMarker {}
-#[derive(Component, Default)]
-pub struct WorkableWorkAmountDoneTextUIMarker {}
-#[derive(Component, Default)]
-pub struct WorkableWorkAmountTotalTextUIMarker {}
+/// Какое поле грядки показывает текстовая нода.
+#[derive(Clone, Copy)]
+pub enum FarmTextField {
+    FarmState,
+    FarmTendings,
+    FarmYield,
+    WorkableState,
+    WorkableWorkKind,
+    WorkableAmountDone,
+    WorkableAmountTotal,
+}
+
+/// Маркер текстовой ноды со ссылкой на грядку — как `PawnTextUIMarker`,
+/// см. комментарий там о том, почему поле, а не тип на каждое значение.
+#[derive(Component)]
+pub struct FarmTextUIMarker {
+    farm_id: Entity,
+    field: FarmTextField,
+}
 
 pub struct UiFarmPlugin;
 
@@ -64,6 +71,10 @@ pub fn render_farm_ui(
     font_assets: &Res<FontAssets>,
     opacity: UiOpacity,
 ) {
+    let text = |field: FarmTextField, value: String| {
+        marked_property_text_bundle(FarmTextUIMarker { farm_id, field }, value, font_assets)
+    };
+
     container_ui_commands.with_children(|parent| {
         parent.spawn((
             render_entity_node_bunlde::<FarmUIMarker>(farm_id, opacity),
@@ -72,39 +83,27 @@ pub fn render_farm_ui(
                     render_entity_component_node_bunlde::<FarmComponentUIMarker>(),
                     children![
                         headline_text_bundle(format!("Farm {:?}", farm_id), font_assets,),
-                        property_text_bundle::<FarmStateTextUIMarker>(
-                            farm_state_text(farm),
-                            font_assets,
-                        ),
-                        property_text_bundle::<FarmYieldTextUIMarker>(
-                            farm_yield_text(farm),
-                            font_assets,
-                        ),
-                        property_text_bundle::<FarmTendingsTextUIMarker>(
-                            farm_tendings_text(farm),
-                            font_assets,
-                        ),
+                        text(FarmTextField::FarmState, farm_state_text(farm)),
+                        text(FarmTextField::FarmYield, farm_yield_text(farm)),
+                        text(FarmTextField::FarmTendings, farm_tendings_text(farm)),
                     ],
                 ),
                 (
                     render_entity_component_node_bunlde::<WorkableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Workable".into(), font_assets),
-                        property_text_bundle::<WorkableStateTextUIMarker>(
-                            workable_state_text(workable),
-                            font_assets,
+                        text(FarmTextField::WorkableState, workable_state_text(workable)),
+                        text(
+                            FarmTextField::WorkableWorkKind,
+                            workable_work_kind_text(workable)
                         ),
-                        property_text_bundle::<WorkableWorkKindTextUIMarker>(
-                            workable_work_kind_text(workable),
-                            font_assets,
+                        text(
+                            FarmTextField::WorkableAmountDone,
+                            workable_amount_done_text(workable)
                         ),
-                        property_text_bundle::<WorkableWorkAmountDoneTextUIMarker>(
-                            workable_amount_done_text(workable),
-                            font_assets,
-                        ),
-                        property_text_bundle::<WorkableWorkAmountTotalTextUIMarker>(
-                            workable_amount_total_text(workable),
-                            font_assets,
+                        text(
+                            FarmTextField::WorkableAmountTotal,
+                            workable_amount_total_text(workable)
                         ),
                     ],
                 ),
@@ -113,124 +112,26 @@ pub fn render_farm_ui(
     });
 }
 
+/// Плоский проход по текстовым нодам; `set_if_neq` не даёт дёргать `Text`
+/// (и relayout) записью тем же значением.
 fn update_farm_ui(
-    ui_query: Query<(Entity, &FarmUIMarker)>,
-    texts_query: Query<
-        (
-            Entity,
-            Option<&FarmStateTextUIMarker>,
-            Option<&FarmTendingsTextUIMarker>,
-            Option<&FarmYieldTextUIMarker>,
-            Option<&WorkableStateTextUIMarker>,
-            Option<&WorkableWorkKindTextUIMarker>,
-            Option<&WorkableWorkAmountDoneTextUIMarker>,
-            Option<&WorkableWorkAmountTotalTextUIMarker>,
-        ),
-        Or<(
-            With<FarmStateTextUIMarker>,
-            With<FarmTendingsTextUIMarker>,
-            With<FarmYieldTextUIMarker>,
-            With<WorkableStateTextUIMarker>,
-            With<WorkableWorkKindTextUIMarker>,
-            With<WorkableWorkAmountDoneTextUIMarker>,
-            With<WorkableWorkAmountTotalTextUIMarker>,
-        )>,
-    >,
-    components_query: Query<(&Farm, &Workable)>,
-    children_query: Query<&Children>,
-    mut writer: TextUiWriter,
+    mut texts: Query<(&mut Text, &FarmTextUIMarker)>,
+    farms: Query<(&Farm, &Workable)>,
 ) {
-    for (ui_id, ui_marker) in ui_query.iter() {
-        if let Ok((farm, workable)) = components_query.get(ui_marker.farm_id)
-            && let Ok(children) = children_query.get(ui_id)
-        {
-            for child in children.iter() {
-                update_text_markers_recursive(
-                    child,
-                    farm,
-                    workable,
-                    &texts_query,
-                    &children_query,
-                    &mut writer,
-                );
-            }
-        }
-    }
-}
+    for (mut text, marker) in &mut texts {
+        let Ok((farm, workable)) = farms.get(marker.farm_id) else {
+            continue;
+        };
 
-fn update_text_markers_recursive(
-    entity: Entity,
-    farm: &Farm,
-    workable: &Workable,
-    texts_query: &Query<
-        (
-            Entity,
-            Option<&FarmStateTextUIMarker>,
-            Option<&FarmTendingsTextUIMarker>,
-            Option<&FarmYieldTextUIMarker>,
-            Option<&WorkableStateTextUIMarker>,
-            Option<&WorkableWorkKindTextUIMarker>,
-            Option<&WorkableWorkAmountDoneTextUIMarker>,
-            Option<&WorkableWorkAmountTotalTextUIMarker>,
-        ),
-        Or<(
-            With<FarmStateTextUIMarker>,
-            With<FarmTendingsTextUIMarker>,
-            With<FarmYieldTextUIMarker>,
-            With<WorkableStateTextUIMarker>,
-            With<WorkableWorkKindTextUIMarker>,
-            With<WorkableWorkAmountDoneTextUIMarker>,
-            With<WorkableWorkAmountTotalTextUIMarker>,
-        )>,
-    >,
-    children_query: &Query<&Children>,
-    writer: &mut TextUiWriter,
-) {
-    if let Ok((
-        text_entity,
-        farm_state_marker,
-        farm_tendings_marker,
-        farm_yield_marker,
-        workable_state_marker,
-        workable_work_kind_marker,
-        workable_amount_done_marker,
-        workable_amount_total_marker,
-    )) = texts_query.get(entity)
-    {
-        if farm_state_marker.is_some() {
-            *writer.text(text_entity, 0) = farm_state_text(farm);
-        }
-        if farm_tendings_marker.is_some() {
-            *writer.text(text_entity, 0) = farm_tendings_text(farm);
-        }
-        if farm_yield_marker.is_some() {
-            *writer.text(text_entity, 0) = farm_yield_text(farm);
-        }
-        if workable_state_marker.is_some() {
-            *writer.text(text_entity, 0) = workable_state_text(workable);
-        }
-        if workable_work_kind_marker.is_some() {
-            *writer.text(text_entity, 0) = workable_work_kind_text(workable);
-        }
-        if workable_amount_done_marker.is_some() {
-            *writer.text(text_entity, 0) = workable_amount_done_text(workable);
-        }
-        if workable_amount_total_marker.is_some() {
-            *writer.text(text_entity, 0) = workable_amount_total_text(workable);
-        }
-    }
-
-    if let Ok(children) = children_query.get(entity) {
-        for child in children.iter() {
-            update_text_markers_recursive(
-                child,
-                farm,
-                workable,
-                texts_query,
-                children_query,
-                writer,
-            );
-        }
+        text.set_if_neq(Text(match marker.field {
+            FarmTextField::FarmState => farm_state_text(farm),
+            FarmTextField::FarmTendings => farm_tendings_text(farm),
+            FarmTextField::FarmYield => farm_yield_text(farm),
+            FarmTextField::WorkableState => workable_state_text(workable),
+            FarmTextField::WorkableWorkKind => workable_work_kind_text(workable),
+            FarmTextField::WorkableAmountDone => workable_amount_done_text(workable),
+            FarmTextField::WorkableAmountTotal => workable_amount_total_text(workable),
+        }));
     }
 }
 
