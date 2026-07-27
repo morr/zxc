@@ -1,6 +1,6 @@
 ---
 name: live-app
-description: Use when a change has to be verified in the actually running app, not just by cargo test — launching the Bevy app in the background, querying the live world over Bevy Remote Protocol (http://127.0.0.1:15702), driving it via resource mutation, reading its trace log, and shutting it down. Covers the post-refactor smoke-test loop.
+description: Use when a change has to be verified in the actually running app, not just by cargo test — launching the Bevy app in the background, querying and driving the live world over Bevy Remote Protocol with the bundled `brp` CLI, reading its trace log, and shutting it down. Covers the post-refactor smoke-test loop.
 ---
 
 # Running the app and inspecting it live
@@ -9,16 +9,20 @@ description: Use when a change has to be verified in the actually running app, n
 JSON-RPC 2.0 endpoint on `http://127.0.0.1:15702/`. Combined with the trace-level
 log on stdout, that is enough to verify behaviour without touching the window.
 
-Throughout, `$CRATE` stands for this project's crate name (the reflect type-path
-prefix of its own components) — set it once per shell block. Concrete snippets
-are taken from a real project; adapt the module paths to the one at hand.
+**Talk to it through `scripts/brp`, never through raw `curl`.** The script is the
+whole point of this skill: it resolves short type names, aggregates results,
+sends synthetic input on every channel Bevy needs, and turns every failure into
+one readable line. Hand-rolled `curl … | python3 -c "…json.load…"` pipelines
+were the single largest source of wasted turns in past sessions — a dead app
+produced a twenty-line traceback that hid the actual reason.
 
 ## When to use this
 
 - After a refactor that compiles and passes tests but could break at runtime
   (observer/event migrations, state-tag hooks, plugin registration, UI spawns).
 - To confirm entities actually get spawned / states actually transition.
-- To inspect real values of `bevy_*` components (Transform, Node, ZIndex, Text).
+- To inspect real values of components and resources, or to drive the app:
+  trigger events, mutate config, click UI, move a pawn.
 
 Do **not** boot the app for something a unit test in `tests/` already covers.
 
@@ -31,7 +35,7 @@ Bash(command: "cargo run 2>&1", run_in_background: true)
 - **Always background.** Foreground blocks until the window is closed.
 - The tool reply gives the output file:
   `/private/tmp/claude-501/<project-slug>/<session>/tasks/<task_id>.output`.
-  Everything below greps that file — save the path.
+  Everything log-based below greps that file — save the path.
 - `2>&1` matters: Bevy logs to stderr.
 - Warm build → window in ~5 s. Cold / dependency change → 3–6 min; poll the
   output file instead of guessing.
@@ -54,203 +58,175 @@ behaviour that needs simulated time, wait longer or raise the time scale (§6).
 
 ```bash
 f=/private/tmp/.../tasks/<task_id>.output
-grep -cE 'panic|ERROR' $f
-tail -20 $f
+grep -cE 'panicked|ERROR' $f
+.claude/skills/live-app/scripts/brp alive
 ```
 
-A build error also lands in this file — a zero-byte or `error[E` output means
-nothing is listening on 15702, so don't waste turns curling.
+`brp alive` answers `alive: Bevy Remote Protocol 0.19.0 …` or exactly why not.
+A build error also lands in the output file — a zero-byte or `error[E` output
+means nothing is listening, so don't waste turns.
 
-## 4. BRP calls
+## 4. The `brp` CLI
 
-```bash
-CRATE=<this project's crate name>
-brp() { curl -s -m 5 -X POST http://127.0.0.1:15702/ \
-  -H 'Content-Type: application/json' \
-  -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}"; }
-```
+`.claude/skills/live-app/scripts/brp` — `brp --help` prints the full list.
+Type arguments accept **short names** (`Pawn`, `Movable`, `SpawnCarryableEvent`);
+they are resolved against the live type registry, and an ambiguous or unknown
+name prints candidates instead of silently returning nothing.
 
-Or use the bundled helper: `.claude/skills/live-app/scripts/brp.sh world.query '{...}'`.
-
-**Bevy 0.19 renamed every method** (`bevy/query` → `world.query`). Current set —
-`rpc.discover` re-prints it from the running app:
-
-| Method | Params |
+| | |
 |---|---|
-| `world.query` | `{"data":{"components":[],"option":[],"has":[]},"filter":{"with":[],"without":[]},"strict":false}` |
-| `world.get_components` | `{"entity":N,"components":[..],"strict":false}` |
-| `world.list_components` | *omit params entirely* → all reflect-registered types; `{"entity":N}` → the components on that entity |
-| `world.spawn_entity` / `world.despawn_entity` / `world.insert_components` / `world.remove_components` / `world.mutate_components` / `world.reparent_entities` | see `rpc.discover` |
-| `world.list_resources` / `world.get_resources` `{"resource":".."}` | |
-| `world.insert_resources` / `world.remove_resources` / `world.mutate_resources` `{"resource":..,"path":".field.sub","value":..}` | |
-| `world.trigger_event` `{"event":..,"value":..}` / `world.write_message` | registered reflect events only |
-| `world.get_components+watch`, `world.list_components+watch`, `world.observe+watch` | streaming; need `curl -N` |
-| `registry.schema` `{"with_crates":[..],"without_crates":[..]}` | |
-| `schedule.list`, `schedule.graph` `{"schedule_label":"Update"}` | |
+| `alive` / `methods` / `types [substr]` | is it up, `rpc.discover`, registered type paths |
+| `count <Type>…` | entity count per type (strict — a typo is an error, not `0`) |
+| `with <Type> [--without T]` | entity ids matching a filter |
+| `get <entity> [Type…]` | component **values** on one entity (all components if none given) |
+| `comps <entity>` | component type paths on one entity |
+| `q <Type>… [--with T] [--without T] [--limit N]` | query, entity + values |
+| `res [substr]` / `res get <R> [.path]` / `res set <R> <.path> <json>` | resources |
+| `time` / `pause` / `resume` / `speed <mult>` | drive `Time<Virtual>` |
+| `event <Type> [json]` / `msg <Type> <json>` | trigger an event / write a message |
+| `window` / `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | window + synthetic input, all in **logical** px |
+| `spawn <json>` / `despawn <e>` / `insert <e> <json>` / `remove <e> <Type>…` | world edits |
+| `quit` | `AppExit::Success` |
+| `raw <method> [params-json]` | escape hatch, prints the raw JSON-RPC response |
 
-Names are full reflect type paths: `$CRATE::pawn::components::Pawn`,
-`bevy_ui::widget::text::Text`, `bevy_time::time::Time<bevy_time::virt::Virtual>`.
+`BRP_URL` / `BRP_TIMEOUT` override the endpoint and the 5 s timeout.
 
-Responses are `{"result":...}` **or** `{"error":{"code":..,"message":..}}` — always
-handle both, or the parsing python throws `KeyError`/`NoneType` and hides the
-real message:
+Only reach for `raw` when a method has no subcommand (`schedule.graph`,
+`registry.schema`, the `+watch` streams). If you find yourself writing a python
+one-liner to post-process `raw` twice, add a subcommand to the script instead.
 
-```bash
-| python3 -c "import json,sys; d=json.load(sys.stdin); r=d.get('result'); print(len(r)) if r is not None else print(d['error']['message'])"
+## 5. What is readable — and what makes it readable
+
+Values are visible over BRP only for types that carry `ReflectComponent` /
+`ReflectResource`, i.e. types that both derive `Reflect` **and** are registered:
+
+```rust
+#[derive(Component, Reflect)]
+#[reflect(Component)]          // <- without this: "isn't reflectable"
+pub struct Pawn { … }
+
+app.register_type::<Pawn>();   // <- without this: not in the registry at all
 ```
 
-## 5. What is actually readable — read this before believing an empty result
+In this project that is already done for the gameplay core — `Pawn`, `Movable`,
+`Commandable`, `Restable`, `Feedable`, `Workable`, `Carryable` + relationships,
+`Bed`/`BedOwnedBy`/`OwnedBed`, `Farm`, `Storage`, every state tag from
+`exclusive_state_tags!` (the macro emits `register_types(app)` per group — call
+it from the plugin), and the resources `TasksQueue`, `FoodStock`,
+`AvailableBeds`, `RootConfig`, `MapGeneratorConfig`.
 
-Check first whether this project's own components derive `Reflect`. In a project
-where they do not (the common case — the derive is opt-in), the consequences are:
+Consequences worth knowing:
 
-- `world.query` on `$CRATE::…` **counts** entities but returns
-  `"components": {}` — values are not readable.
-- `world.get_components` on them returns `errors: {… "isn't reflectable"}`.
-- `filter.with` / `filter.without` **do** work with non-reflect components, so
-  state tags are fully usable for counting (see recipes).
-- `world.list_components` *without params* lists only reflect-registered types
-  (a few hundred `bevy_*` ones, no `$CRATE::`). To learn a real project type
-  path, list the components of a known entity instead — that returns them all.
-- `"strict": true` turns an unknown/unreflectable name into an error instead of
-  an empty result. Use it whenever "0 rows" would be a meaningful answer, so a
-  typo in the type path can't masquerade as "feature broken".
-- `world.trigger_event` fails with `Unknown event type` for the project's own
-  events — they are not in the reflect event registry. Verify events through the
-  log (§8), not BRP.
+- `world.query` on an **unregistered** project type still *counts* entities but
+  returns `"components": {}`. If `get` shows `!! isn't reflectable`, the fix is
+  the two lines above, not a different query.
+- `filter.with` / `filter.without` work regardless of reflection, so state tags
+  are always usable for counting.
+- `count` passes `strict: true`, so a typo errors instead of masquerading as
+  "feature broken".
+- Adding `#[reflect(Component)]` inside a macro-generated module needs
+  `use bevy::ecs::reflect::ReflectComponent;` in the expansion — the attribute
+  resolves that name at the expansion site, not where the macro is defined.
 
-Bevy's own components are fully readable — that is the fast path for UI/transform
-assertions.
+### Events
+
+`event <Type>` needs `#[reflect(Event)]` + `register_type`. Registered so far —
+extend the list when a new one is needed:
+
+```bash
+brp event SpawnCarryableEvent '{"kind":"Food","amount":7,"grid_tile":[3,3]}'
+brp event MoveToCommand '{"commandable_entity":4294966833,"grid_tile":[7,7]}'
+brp event ScheduleTaskEvent '{"0":{"CarryItem":{"carryable_entity":123,"destination_grid_tile":[0,0]}},"1":"PushBack"}'
+brp event PawnDeathEvent '{"entity":4294966833,"reason":"Starvation"}'
+```
+
+Tuple-struct events are serialized with positional keys (`"0"`, `"1"`).
+An event triggered over BRP does **not** pass through the `log_event!` call
+site, so it produces no `Event <Name>` log line — verify it by its effect
+(`brp get`, `brp res get`), not by grepping the log.
 
 ## 6. Recipes
 
-The snippets below come from a real project (a colony sim with `Pawn` /
-`Carryable` entities); swap in the module paths of the project at hand.
-
-Count entities of a type (the workhorse):
-
 ```bash
-brp world.query "{\"data\":{\"components\":[\"$CRATE::carryable::components::Carryable\"]},\"strict\":true}" \
-  | python3 -c "import json,sys; print('carryables:', len(json.load(sys.stdin).get('result',[])))"
-```
+b=.claude/skills/live-app/scripts/brp
 
-Count by state tag — verifies a state machine actually moves:
-
-```bash
-for tag in PawnStateIdleTag PawnStateExecutingCommandTag PawnStateRestingTag; do
-  printf '%-32s' $tag
-  brp world.query "{\"data\":{\"components\":[\"$CRATE::pawn::components::Pawn\"]},\"filter\":{\"with\":[\"$CRATE::pawn::components::pawn_state::$tag\"]}}" \
-    | python3 -c "import json,sys; d=json.load(sys.stdin); r=d.get('result'); print(len(r) if r is not None else d['error']['message'][:60])"
-done
-```
-
-Discover the exact type paths on a live entity (grab an entity id from any query):
-
-```bash
-brp world.list_components '{"entity":4294966761}' | python3 -m json.tool | grep $CRATE
-```
-
-Read a Bevy component value — e.g. assert the FPS overlay offset:
-
-```bash
-brp world.query '{"data":{"components":["bevy_ui::ui_node::GlobalZIndex","bevy_ui::ui_node::Node"]}}' | python3 -c "
-import json,sys
-for row in json.load(sys.stdin).get('result',[]):
-    c=row['components']
-    if c['bevy_ui::ui_node::GlobalZIndex']==2147483615:
-        print('overlay left', c['bevy_ui::ui_node::Node'].get('left'), 'top', c['bevy_ui::ui_node::Node'].get('top'))
-"
+$b count Pawn Carryable Farm Bed              # the workhorse
+$b with Pawn --without PawnStateDeadTag       # state machine actually moves
+$b get 4294966833                             # everything on the pawn
+$b get 4294966833 Movable Commandable         # just these
+$b q Carryable Transform --limit 5            # note: a row needs ALL listed components
 ```
 
 Read / drive game time — the cheapest way to fast-forward a simulation test:
 
 ```bash
-brp world.get_resources '{"resource":"bevy_time::time::Time<bevy_time::virt::Virtual>"}'
-# → {"value":{"context":{"relative_speed":25.0,"paused":true,...},"elapsed_secs":428.7,...}}
-
-brp world.mutate_resources '{"resource":"bevy_time::time::Time<bevy_time::virt::Virtual>","path":".context.relative_speed","value":100.0}'
-brp world.mutate_resources '{"resource":"bevy_time::time::Time<bevy_time::virt::Virtual>","path":".context.paused","value":false}'
+$b time            # paused=True speed=25.0 elapsed=0.0s
+$b resume; $b speed 100
+# … wait, then check counters …
+$b speed 25        # restore if the user is watching the same window
 ```
 
-Restore the value afterwards if the run continues — the user may be watching the
-same window.
+`Time<Virtual>` reports `paused: true` while the window is unfocused; that is
+not a bug. `resume` un-pauses it regardless.
 
-Avoid unbounded dumps: in a project with a tilemap, `Transform` alone can match
-hundreds of thousands of entities. Always aggregate in python; never pipe a full
-query into the transcript.
-
-## 7. Driving the app over BRP: event streams, screenshots, synthetic input
-
-All three patterns come from `examples/remote/integration_test.rs` in the Bevy
-repo (verified against release-0.19.0). They lift BRP from "inspect state" to
-"drive the app like a user".
-
-### Wait for an event instead of polling: `world.observe+watch`
-
-Streams observer events of a reflect-registered event type as SSE lines
-(`data: {json}`). Needs `curl -N`; exit after the first hit:
+Config edits apply live, including derived fields:
 
 ```bash
-curl -N -s -m 30 -X POST http://127.0.0.1:15702/ -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"world.observe+watch","params":{"event":"<full::type::path>","entity":123}}' \
-  | while read -r line; do case "$line" in data:*) echo "${line#data: }"; break;; esac; done
+$b res get RootConfig feedable
+$b res set RootConfig .feedable.food_consumption_per_day 4.0
 ```
 
-`entity` is optional — omit it for global events. Same reflect restriction as
-`world.trigger_event`: non-reflect project events stay invisible; `bevy_*`
-events work.
+Avoid unbounded dumps: in a project with a tilemap, `Transform` alone matches
+hundreds of thousands of entities. `count` / `q --limit` keep that in check —
+never pipe a full query into the transcript.
 
-### Screenshot over BRP
-
-1. `world.spawn_entity` with
-   `{"components":{"bevy_render::view::window::screenshot::Screenshot":{"Window":"Primary"}}}`
-   → response carries the new entity id.
-2. `world.observe+watch` for event
-   `bevy_render::view::window::screenshot::ScreenshotCaptured` on that entity.
-3. The event payload embeds the serialized `Image`
-   (`.image.texture_descriptor.size.{width,height}` + raw data). From bash,
-   asserting the size and non-black bytes is usually enough; full PNG decoding
-   needs a Rust helper (`Image::try_into_dynamic`).
-
-The window must be actually visible — an occluded window renders black.
-
-### Synthetic mouse input — click real UI buttons
-
-`world.write_message` with `bevy_window::event::WindowEvent` feeds the real
-input path: the picking stack turns CursorMoved + Pressed + Released into a
-genuine `Pointer<Click>` (so `bevy_ui_widgets::Button` observers fire).
+## 7. Synthetic input
 
 ```bash
-W=<window entity id>   # from a world.query on bevy_window::window::Window
-brp world.write_message "{\"message\":\"bevy_window::event::WindowEvent\",\"value\":{\"CursorMoved\":{\"window\":$W,\"position\":[$X,$Y],\"delta\":null}}}"
-brp world.write_message "{\"message\":\"bevy_window::event::WindowEvent\",\"value\":{\"MouseButtonInput\":{\"button\":\"Left\",\"state\":\"Pressed\",\"window\":$W}}}"
-brp world.write_message "{\"message\":\"bevy_window::event::WindowEvent\",\"value\":{\"MouseButtonInput\":{\"button\":\"Left\",\"state\":\"Released\",\"window\":$W}}}"
+$b window                     # entity, physical size, scale_factor, logical size
+$b hover 900 400              # logical px
+$b click 1689 1059            # hover + press + release
+$b ui-at 1689 1059            # which ui nodes are under that point
+$b texts TasksQueue           # read UI text back
 ```
 
-Coordinates are **logical** pixels. To click a UI node: query
-`bevy_ui::ui_transform::UiGlobalTransform` (serialized as a flat 6-element
-affine array; elements `[4]`,`[5]` are the node center in *physical* px) with
-`filter.with` the button marker, then divide by
-`Window.resolution.scale_factor`.
+Coordinates are **logical** pixels; `ui-at` converts from the physical-px
+`UiGlobalTransform` for you.
 
-## 8. Log-based verification (usually stronger than BRP)
+The reason `click` works where hand-written `curl` calls did not: Bevy consumes
+mouse input on two independent channels, and neither derives the other.
 
-`LogPlugin` runs with `filter: "info,<crate>=trace"`. This section assumes the
-project emits structured lines for state transitions and events — in the example
-project via `log_state_change!` / `log_event!` macros. Where no such convention
-exists, add one or fall back to whatever `info!` lines the systems already emit.
-Counting log lines proves the things BRP cannot see:
+- `bevy_window::event::WindowEvent` is read **only** by `bevy_picking::input`,
+  producing `Pointer<Click>` / `Pointer<Over>` — this is what makes
+  `bevy_ui_widgets::Button` observers fire.
+- The typed `bevy_input::mouse::MouseButtonInput` / `bevy_window::event::CursorMoved`
+  messages are what `bevy_input` folds into `ButtonInput<MouseButton>` — this is
+  what a system polling `just_pressed` sees.
+
+`brp click` writes both, plus `Window.internal.physical_cursor_position` so
+`Window::cursor_position()` agrees. Sending only `WindowEvent` — the pattern in
+Bevy's own `examples/remote/integration_test.rs` — clicks UI buttons but leaves
+`just_pressed` false forever, which reads as "the click did nothing".
+
+Screenshots over BRP (`world.spawn_entity` a `Screenshot` + `world.observe+watch`
+for `ScreenshotCaptured`) still need `raw`; the window must be actually visible,
+an occluded window renders black.
+
+## 8. Log-based verification (still the stronger half)
+
+`LogPlugin` runs with `filter: "info,<crate>=trace"`. Where the project emits
+structured lines for state transitions and events (via `log_state_change!` /
+`log_event!`), counting them proves things BRP cannot see:
 
 ```bash
 f=/private/tmp/.../tasks/<task_id>.output
-echo "panics:          $(grep -cE 'panic|ERROR' $f)"
+echo "panics:          $(grep -cE 'panicked|ERROR' $f)"
 echo "tasks scheduled: $(grep -c 'ScheduleTaskEvent' $f)"
 echo "work started:    $(grep -c 'Idle => BeingWorked' $f)"
 echo "commands done:   $(grep -c 'CommandCompleteEvent' $f)"
 ```
 
-Useful shapes: `Event <Name>` (from `log_event!`), `<From> => <To>` (from
-`log_state_change!`). To see what a healthy run looks like, histogram it:
+To see what a healthy run looks like, histogram it:
 
 ```bash
 grep -oE 'Event [A-Za-z]+' $f | sort | uniq -c | sort -rn | head
@@ -260,20 +236,23 @@ grep -oE '=> [A-Za-z]+'     $f | sort | uniq -c | sort -rn | head
 A healthy ~30 s run shows hundreds of `EntityStateChangeEvent`, dozens of
 `MoveToCommand` / `CommandCompleteEvent`, and non-zero `=> Idle`. All-zero
 counters after a refactor mean observers stopped firing even though the build is
-green.
+green. Measure **deltas** around an action (`before=$(grep -c … $f)`) rather
+than absolute counts — the AI keeps producing events on its own.
 
 ## 9. One-shot smoke test
-
-Launch in one call, then a single verification call that waits, greps and queries:
 
 ```bash
 perl -e 'select(undef,undef,undef,15)'
 f=/private/tmp/.../tasks/<task_id>.output
-echo "panics: $(grep -cE 'panic|ERROR' $f)"
-echo "tasks scheduled: $(grep -c 'ScheduleTaskEvent' $f)"
-echo "work started: $(grep -c 'Idle => BeingWorked' $f)"
-brp world.query "{\"data\":{\"components\":[\"$CRATE::carryable::components::Carryable\"]},\"strict\":true}" \
-  | python3 -c "import json,sys; print('carryables in world:', len(json.load(sys.stdin).get('result',[])))"
+b=.claude/skills/live-app/scripts/brp
+echo "panics: $(grep -cE 'panicked|ERROR' $f)"
+$b alive
+$b resume; $b speed 50
+perl -e 'select(undef,undef,undef,10)'
+echo "work started:  $(grep -c 'Idle => BeingWorked' $f)"
+echo "commands done: $(grep -c 'CommandCompleteEvent' $f)"
+$b count Pawn Carryable Farm
+$b get $($b with Pawn | grep -oE '[0-9]+' | tail -1) Pawn Movable Commandable
 ```
 
 ## 10. Shutdown
@@ -282,23 +261,29 @@ brp world.query "{\"data\":{\"components\":[\"$CRATE::carryable::components::Car
 TaskStop(task_id: "<task_id>")
 ```
 
-Stop the app before rebuilding or relaunching. Leaving it running holds 15702,
-keeps a window on the user's screen, and makes the next run's BRP answers come
-from the stale process. If the user asked for the app to stay open, say so and
-leave it.
+`brp quit` also works (`AppExit::Success`) but leaves the background task
+around. Stop the app before rebuilding or relaunching: leaving it running holds
+15702, keeps a window on the user's screen, and makes the next run's BRP answers
+come from the stale process. If the user asked for the app to stay open, say so
+and leave it.
 
 ## 11. Gotchas
 
+- **`http_proxy` in the environment breaks naive python clients.** `urllib`
+  honours it and sends the request in absolute form with a
+  `Proxy-Authorization` header; the BRP server answers by closing the
+  connection, which looks exactly like "the app is down". The script uses
+  `http.client` directly for this reason — one more argument against
+  hand-rolling the call.
 - `cargo run` occasionally dies with `failed to build archive … libbevy_*.rlib:
   failed to open object file` — an artifact of `dynamic_linking` after an
   interrupted build. Re-run `cargo build`; it succeeds. A concurrent cargo shows
   as `Blocking waiting for file lock on build directory`.
 - Entity ids come back as packed u64 (`4294966761`), not indices. Pass them back
   verbatim.
-- `world.list_components` with `{}` errors `missing field 'entity'`; omit the
-  `params` key entirely for the global list.
 - BRP runs in the `RemoteLast` schedule — calls see world state between frames,
-  so a value can be one frame stale. Never build a tight polling loop; wait, then
-  ask once.
-- `Time<Virtual>` is reported `paused: true` while the app window is unfocused;
-  don't read that as a bug.
+  so a value can be one frame stale. Never build a tight polling loop; wait,
+  then ask once.
+- `world.list_components` lists only components; events and plain data types
+  live in `registry.schema`. The script's name resolution merges both, so short
+  names work for `event` / `msg` too.

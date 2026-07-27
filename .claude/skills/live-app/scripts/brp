@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+"""Bevy Remote Protocol client for the running app.
+
+Every subcommand prints one aggregated, human-readable line (or a short block)
+and never raises: a dead app, an unknown type or a JSON-RPC error all come back
+as `brp: <reason>` with a non-zero exit code. That is the whole point — a raw
+`curl | python3 -c ...` pipeline turns "the app is not up" into a traceback that
+buries the real cause.
+
+Usage:
+  brp <subcommand> [args]        aggregated helpers, see below
+  brp raw <method> [params-json] escape hatch, prints the raw JSON-RPC response
+
+Type names may be short (`Pawn`, `Movable`) — they are resolved against the
+live type registry; ambiguous names print the candidates. Full reflect type
+paths (`bevy_ui::widget::text::Text`) always work.
+
+  alive                          is anything answering on the port
+  methods                        rpc.discover
+  types [substr]                 registered type paths, optionally filtered
+
+  count <Type>...                entity count per type (strict — a typo errors)
+  with <Type> [--without T]...   entity ids matching a filter
+  get <entity> [Type]...         component values on one entity (all if none)
+  comps <entity>                 component type paths on one entity
+  q <Type>... [--with T] [--without T] [--limit N]
+                                 query, print entity + component values
+
+  res [substr]                   list resources, optionally filtered
+  res get <Resource> [.path]     read a resource (dot path into the value)
+  res set <Resource> <.path> <json-value>
+
+  time                           paused / speed / elapsed
+  pause | resume | speed <mult>  drive Time<Virtual>
+
+  event <Type> [json-value]      world.trigger_event
+  msg <Type> <json-value>        world.write_message
+
+  window                         window entity, size, scale_factor
+  hover <x> <y>                  move the cursor (logical px)
+  click <x> <y>                  hover + press + release (logical px)
+  ui-at <x> <y>                  ui nodes under a logical-px point
+  texts [substr]                 all bevy_ui Text values
+
+  spawn <json-components>        world.spawn_entity
+  despawn <entity>
+  insert <entity> <json-components> | remove <entity> <Type>...
+  quit                           AppExit::Success
+
+Env: BRP_URL (default http://127.0.0.1:15702/), BRP_TIMEOUT (default 5).
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import sys
+import time as _time
+import urllib.parse
+
+URL = os.environ.get("BRP_URL", "http://127.0.0.1:15702/")
+TIMEOUT = float(os.environ.get("BRP_TIMEOUT", "5"))
+
+# BRP runs in RemoteLast, so state read right after a write can be one frame
+# stale. Input sequences need a beat between steps for observers to run.
+INPUT_SETTLE = 0.35
+
+
+def die(msg: str, code: int = 2):
+    print(f"brp: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def rpc(method: str, params=None):
+    """Returns the `result` payload, or exits with a readable message.
+
+    Deliberately `http.client` and not `urllib.request`: urllib honours
+    `http_proxy` from the environment, and behind a proxy it sends the request
+    in absolute form (`POST http://127.0.0.1:15702/`) with a
+    `Proxy-Authorization` header. The BRP server answers that by closing the
+    connection, which looks exactly like "the app is down".
+    """
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        body["params"] = params
+    url = urllib.parse.urlparse(URL)
+    conn = http.client.HTTPConnection(
+        url.hostname or "127.0.0.1", url.port or 15702, timeout=TIMEOUT
+    )
+    try:
+        conn.request(
+            "POST",
+            url.path or "/",
+            body=json.dumps(body),
+            headers={"Content-Type": "application/json"},
+        )
+        raw = conn.getresponse().read().decode()
+    # Everything the transport can throw funnels into one readable line. A half
+    # started app resets the connection (ConnectionResetError / RemoteDisconnected),
+    # and an unhandled traceback would hide the only fact that matters here.
+    except (OSError, http.client.HTTPException) as err:
+        die(f"no answer from {URL} ({type(err).__name__}: {err}) — app up yet?")
+    finally:
+        conn.close()
+
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        die(f"{URL} answered with something that is not JSON: {raw[:200]}")
+
+    if "error" in payload:
+        err = payload["error"]
+        die(f"{method}: {err.get('message', err)}", code=3)
+    return payload.get("result")
+
+
+# ---------------------------------------------------------------- type lookup
+
+_REGISTRY: list[str] | None = None
+
+
+def registry() -> list[str]:
+    """Every reflect-registered type path.
+
+    Union of two sources on purpose: `world.list_components` knows only
+    components, so events and plain data types (which `event`/`msg` need) are
+    invisible to it — those come from `registry.schema`. Note that
+    `world.list_components` must be called with no params at all for the global
+    list; `{}` errors with "missing field `entity`".
+    """
+    global _REGISTRY
+    if _REGISTRY is None:
+        paths = set(rpc("world.list_components"))
+        paths.update(rpc("registry.schema", {}).keys())
+        _REGISTRY = sorted(paths)
+    return _REGISTRY
+
+
+def resolve(name: str) -> str:
+    """Short name -> full reflect type path."""
+    if "::" in name:
+        return name
+    hits = [p for p in registry() if p.rsplit("::", 1)[-1] == name]
+    if not hits:
+        ci = [p for p in registry() if p.rsplit("::", 1)[-1].lower() == name.lower()]
+        if len(ci) == 1:
+            return ci[0]
+        die(
+            f"unknown type `{name}` — not in the type registry. "
+            f"Either it lacks #[derive(Reflect)] + register_type::<{name}>(), "
+            f"or the name is wrong. Try: brp types {name}"
+        )
+    if len(hits) > 1:
+        die(f"ambiguous type `{name}`:\n  " + "\n  ".join(hits))
+    return hits[0]
+
+
+def resolve_all(names) -> list[str]:
+    return [resolve(n) for n in names]
+
+
+def query(components=(), with_=(), without=(), strict=True):
+    return rpc(
+        "world.query",
+        {
+            "data": {"components": list(components)},
+            "filter": {"with": list(with_), "without": list(without)},
+            "strict": strict,
+        },
+    )
+
+
+def short(path: str) -> str:
+    return path.rsplit("::", 1)[-1]
+
+
+def fmt(value) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+# ------------------------------------------------------------------ subcommands
+
+
+def cmd_alive(args):
+    info = rpc("rpc.discover")["info"]
+    print(f"alive: {info['title']} {info['version']} on {URL}")
+
+
+def cmd_methods(args):
+    print("\n".join(sorted(m["name"] for m in rpc("rpc.discover")["methods"])))
+
+
+def cmd_types(args):
+    needle = args[0].lower() if args else ""
+    hits = [p for p in registry() if needle in p.lower()]
+    print(f"{len(hits)} of {len(registry())} registered types")
+    print("\n".join(hits[:200]))
+    if len(hits) > 200:
+        print(f"... {len(hits) - 200} more")
+
+
+def cmd_count(args):
+    if not args:
+        die("count needs at least one type")
+    for name in args:
+        path = resolve(name)
+        rows = query(with_=[path])
+        print(f"{short(path):<34} {len(rows)}")
+
+
+def cmd_with(args):
+    with_, without = [], []
+    target = with_
+    for a in args:
+        if a == "--without":
+            target = without
+        elif a == "--with":
+            target = with_
+        else:
+            target.append(a)
+    if not with_ and not without:
+        die("with needs at least one type")
+    rows = query(with_=resolve_all(with_), without=resolve_all(without))
+    print(f"{len(rows)} entities: {[r['entity'] for r in rows[:60]]}")
+
+
+def cmd_comps(args):
+    if not args:
+        die("comps needs an entity id")
+    print("\n".join(rpc("world.list_components", {"entity": int(args[0])})))
+
+
+def cmd_get(args):
+    if not args:
+        die("get needs an entity id")
+    entity = int(args[0])
+    paths = resolve_all(args[1:]) if len(args) > 1 else rpc(
+        "world.list_components", {"entity": entity}
+    )
+    result = rpc(
+        "world.get_components",
+        {"entity": entity, "components": paths, "strict": False},
+    )
+    for path, value in sorted(result.get("components", {}).items()):
+        print(f"{short(path):<28} {fmt(value)}")
+    for path, err in sorted(result.get("errors", {}).items()):
+        # An unreadable component is normal (no #[reflect(Component)]), not a
+        # failure of the call — report it, keep going.
+        msg = err.get("message", err) if isinstance(err, dict) else err
+        print(f"{short(path):<28} !! {msg}")
+
+
+def cmd_q(args):
+    comps, with_, without, limit = [], [], [], 20
+    target = comps
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--with":
+            target = with_
+        elif a == "--without":
+            target = without
+        elif a == "--limit":
+            i += 1
+            limit = int(args[i])
+        else:
+            target.append(a)
+        i += 1
+    if not comps and not with_ and not without:
+        die("q needs at least one type")
+    rows = query(resolve_all(comps), resolve_all(with_), resolve_all(without))
+    print(f"{len(rows)} rows")
+    for row in rows[:limit]:
+        values = {short(k): v for k, v in row.get("components", {}).items()}
+        print(f"  {row['entity']} {fmt(values)}")
+    if len(rows) > limit:
+        print(f"  ... {len(rows) - limit} more (raise with --limit)")
+
+
+def cmd_res(args):
+    if not args or args[0] not in ("get", "set"):
+        needle = args[0].lower() if args else ""
+        hits = [r for r in rpc("world.list_resources") if needle in r.lower()]
+        print("\n".join(hits))
+        return
+    mode, rest = args[0], args[1:]
+    if mode == "get":
+        if not rest:
+            die("res get needs a resource")
+        name = rest[0]
+        path = name if "::" in name else None
+        if path is None:
+            hits = [r for r in rpc("world.list_resources") if short(r) == name]
+            if len(hits) != 1:
+                die(f"resource `{name}` " + ("is ambiguous: " + fmt(hits) if hits else "not found"))
+            path = hits[0]
+        value = rpc("world.get_resources", {"resource": path})["value"]
+        for key in [k for k in (rest[1] if len(rest) > 1 else "").split(".") if k]:
+            if not isinstance(value, dict) or key not in value:
+                die(f"no `{key}` in {fmt(value)[:200]}")
+            value = value[key]
+        print(fmt(value))
+    else:
+        if len(rest) < 3:
+            die("res set needs <Resource> <.path> <json-value>")
+        name, dotpath, raw = rest[0], rest[1], rest[2]
+        path = name if "::" in name else None
+        if path is None:
+            hits = [r for r in rpc("world.list_resources") if short(r) == name]
+            if len(hits) != 1:
+                die(f"resource `{name}` " + ("is ambiguous: " + fmt(hits) if hits else "not found"))
+            path = hits[0]
+        rpc(
+            "world.mutate_resources",
+            {"resource": path, "path": dotpath, "value": json.loads(raw)},
+        )
+        print(f"ok: {short(path)}{dotpath} = {raw}")
+
+
+VIRTUAL = "bevy_time::time::Time<bevy_time::virt::Virtual>"
+
+
+def cmd_time(args):
+    v = rpc("world.get_resources", {"resource": VIRTUAL})["value"]
+    ctx = v["context"]
+    print(
+        f"paused={ctx['paused']} speed={ctx['relative_speed']} "
+        f"elapsed={v['elapsed_secs']:.1f}s"
+    )
+
+
+def _set_virtual(field, value):
+    rpc(
+        "world.mutate_resources",
+        {"resource": VIRTUAL, "path": f".context.{field}", "value": value},
+    )
+
+
+def cmd_pause(args):
+    _set_virtual("paused", True)
+    cmd_time(args)
+
+
+def cmd_resume(args):
+    _set_virtual("paused", False)
+    cmd_time(args)
+
+
+def cmd_speed(args):
+    if not args:
+        die("speed needs a multiplier")
+    _set_virtual("relative_speed", float(args[0]))
+    cmd_time(args)
+
+
+def cmd_event(args):
+    if not args:
+        die("event needs a type")
+    path = resolve(args[0])
+    value = json.loads(args[1]) if len(args) > 1 else None
+    rpc("world.trigger_event", {"event": path, "value": value})
+    print(f"triggered {short(path)}")
+
+
+def cmd_msg(args):
+    if len(args) < 2:
+        die("msg needs <Type> <json-value>")
+    path = resolve(args[0])
+    rpc("world.write_message", {"message": path, "value": json.loads(args[1])})
+    print(f"wrote {short(path)}")
+
+
+# ----------------------------------------------------------------- window / input
+
+WINDOW = "bevy_window::window::Window"
+# Synthetic input has to be written on two channels, because Bevy consumes them
+# in two different places and neither derives the other:
+#   * `WindowEvent` is read only by `bevy_picking::input` -> Pointer<Click>,
+#     Pointer<Over> and therefore `bevy_ui_widgets::Button` observers;
+#   * the typed `MouseButtonInput` / `CursorMoved` messages are what
+#     `bevy_input` folds into `ButtonInput<MouseButton>`, i.e. what a system
+#     polling `just_pressed` sees.
+# Sending only the first leaves `just_pressed` false forever — the exact reason
+# earlier click attempts over BRP looked like they did nothing.
+WINDOW_EVENT = "bevy_window::event::WindowEvent"
+CURSOR_MOVED = "bevy_window::event::CursorMoved"
+MOUSE_BUTTON_INPUT = "bevy_input::mouse::MouseButtonInput"
+
+
+def window_info():
+    rows = query([WINDOW])
+    if not rows:
+        die("no window entity")
+    w = rows[0]["components"][WINDOW]
+    return rows[0]["entity"], w["resolution"]
+
+
+def cmd_window(args):
+    entity, res = window_info()
+    print(
+        f"entity={entity} physical={res['physical_width']}x{res['physical_height']} "
+        f"scale_factor={res['scale_factor']} "
+        f"logical={res['physical_width'] / res['scale_factor']:.0f}x"
+        f"{res['physical_height'] / res['scale_factor']:.0f}"
+    )
+
+
+def _cursor(entity, res, x, y):
+    """All three halves of a cursor move (see the channel note above).
+
+    `Window.internal.physical_cursor_position` is the third one: it is what
+    `Window::cursor_position()` returns, so a system asking the window where
+    the pointer is would otherwise still see the stale position.
+    """
+    moved = {"window": entity, "position": [x, y], "delta": None}
+    rpc("world.write_message", {"message": WINDOW_EVENT, "value": {"CursorMoved": moved}})
+    rpc("world.write_message", {"message": CURSOR_MOVED, "value": moved})
+    sf = res["scale_factor"]
+    rpc(
+        "world.mutate_components",
+        {
+            "entity": entity,
+            "component": WINDOW,
+            "path": ".internal.physical_cursor_position",
+            "value": [x * sf, y * sf],
+        },
+    )
+
+
+def cmd_hover(args):
+    if len(args) < 2:
+        die("hover needs <x> <y> in logical px")
+    entity, res = window_info()
+    x, y = float(args[0]), float(args[1])
+    _cursor(entity, res, x, y)
+    _time.sleep(INPUT_SETTLE)
+    print(f"hover {x},{y} (logical)")
+
+
+def _button(entity, state):
+    press = {"button": "Left", "state": state, "window": entity}
+    rpc(
+        "world.write_message",
+        {"message": WINDOW_EVENT, "value": {"MouseButtonInput": press}},
+    )
+    rpc("world.write_message", {"message": MOUSE_BUTTON_INPUT, "value": press})
+
+
+def cmd_click(args):
+    if len(args) < 2:
+        die("click needs <x> <y> in logical px")
+    entity, res = window_info()
+    x, y = float(args[0]), float(args[1])
+    _cursor(entity, res, x, y)
+    _time.sleep(INPUT_SETTLE)
+    _button(entity, "Pressed")
+    _time.sleep(0.2)
+    _button(entity, "Released")
+    _time.sleep(INPUT_SETTLE)
+    print(f"click {x},{y} (logical)")
+
+
+UI_TRANSFORM = "bevy_ui::ui_transform::UiGlobalTransform"
+COMPUTED_NODE = "bevy_ui::ui_node::ComputedNode"
+
+
+def cmd_ui_at(args):
+    if len(args) < 2:
+        die("ui-at needs <x> <y> in logical px")
+    _, res = window_info()
+    sf = res["scale_factor"]
+    px, py = float(args[0]) * sf, float(args[1]) * sf
+    hits = []
+    for row in query([UI_TRANSFORM, COMPUTED_NODE]):
+        c = row["components"]
+        # UiGlobalTransform serializes as a flat 6-element affine; [4],[5] are
+        # the node centre in physical px.
+        cx, cy = c[UI_TRANSFORM][4], c[UI_TRANSFORM][5]
+        w, h = c[COMPUTED_NODE]["size"]
+        if abs(px - cx) <= w / 2 and abs(py - cy) <= h / 2:
+            hits.append((w * h, row["entity"], cx / sf, cy / sf, w / sf, h / sf))
+    if not hits:
+        print(f"no ui node at {args[0]},{args[1]} (logical)")
+        return
+    for area, entity, cx, cy, w, h in sorted(hits):
+        print(f"{entity} centre={cx:.0f},{cy:.0f} size={w:.0f}x{h:.0f}")
+
+
+TEXT = "bevy_ui::widget::text::Text"
+
+
+def cmd_texts(args):
+    needle = args[0].lower() if args else ""
+    rows = query([TEXT])
+    hits = [r for r in rows if needle in str(r["components"][TEXT]).lower()]
+    print(f"{len(hits)} of {len(rows)} text nodes")
+    for row in hits[:60]:
+        print(f"  {row['entity']} {fmt(row['components'][TEXT])[:120]}")
+
+
+# ------------------------------------------------------------------- world edits
+
+
+def cmd_spawn(args):
+    if not args:
+        die("spawn needs a json object of components")
+    print(fmt(rpc("world.spawn_entity", {"components": json.loads(args[0])})))
+
+
+def cmd_despawn(args):
+    if not args:
+        die("despawn needs an entity id")
+    rpc("world.despawn_entity", {"entity": int(args[0])})
+    print(f"despawned {args[0]}")
+
+
+def cmd_insert(args):
+    if len(args) < 2:
+        die("insert needs <entity> <json-components>")
+    rpc(
+        "world.insert_components",
+        {"entity": int(args[0]), "components": json.loads(args[1])},
+    )
+    print(f"inserted into {args[0]}")
+
+
+def cmd_remove(args):
+    if len(args) < 2:
+        die("remove needs <entity> <Type>...")
+    rpc(
+        "world.remove_components",
+        {"entity": int(args[0]), "components": resolve_all(args[1:])},
+    )
+    print(f"removed from {args[0]}")
+
+
+def cmd_quit(args):
+    rpc("world.write_message", {"message": "bevy_app::app::AppExit", "value": "Success"})
+    print("AppExit::Success sent")
+
+
+def cmd_raw(args):
+    if not args:
+        die("raw needs a method")
+    params = json.loads(args[1]) if len(args) > 1 else None
+    print(fmt(rpc(args[0], params)))
+
+
+COMMANDS = {
+    "alive": cmd_alive,
+    "methods": cmd_methods,
+    "types": cmd_types,
+    "count": cmd_count,
+    "with": cmd_with,
+    "comps": cmd_comps,
+    "get": cmd_get,
+    "q": cmd_q,
+    "res": cmd_res,
+    "time": cmd_time,
+    "pause": cmd_pause,
+    "resume": cmd_resume,
+    "speed": cmd_speed,
+    "event": cmd_event,
+    "msg": cmd_msg,
+    "window": cmd_window,
+    "hover": cmd_hover,
+    "click": cmd_click,
+    "ui-at": cmd_ui_at,
+    "texts": cmd_texts,
+    "spawn": cmd_spawn,
+    "despawn": cmd_despawn,
+    "insert": cmd_insert,
+    "remove": cmd_remove,
+    "quit": cmd_quit,
+    "raw": cmd_raw,
+}
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    handler = COMMANDS.get(argv[0])
+    if handler is None:
+        die(f"unknown subcommand `{argv[0]}` — run `brp --help`", code=64)
+    handler(argv[1:])
+
+
+if __name__ == "__main__":
+    main()
