@@ -61,9 +61,8 @@ fn update_pawn_ui(
   compare `text.0` by hand.)
 - Gate a system with `run_if(resource_changed::<R>)` / `state_changed::<S>` only
   when the source really is that resource or state. A counter behind interior
-  mutability (`AsyncQueueCounter` = `Arc<AtomicI32>`) never trips
-  `resource_changed`, and relationship components (`Carrying`) do not trip
-  `Changed` when they are removed.
+  mutability (an `Arc<AtomicI32>` resource) never trips `resource_changed`, and
+  relationship components (`Carrying`) do not trip `Changed` when they are removed.
 
 ## 0.19 node / text API
 
@@ -95,25 +94,12 @@ TextColor(Color::WHITE),
 
 ## Entity-bound panel pattern
 
-Each panel has a marker component carrying the entity it describes, so update
-systems can find "the UI for this pawn":
+The panel root carries `PawnUIMarker { pawn_id }` (via `TargetEntityUiMarker`) so
+it is identifiable in the inspector and over BRP, but updates do **not** go
+through it — they go through the per-text `PawnTextUIMarker` above.
 
-```rust
-#[derive(Component)]
-pub struct PawnUIMarker { pawn_id: Entity }
-
-impl TargetEntityUiMarker for PawnUIMarker {
-    fn new(pawn_id: Entity) -> Self { Self { pawn_id } }
-}
-
-// per-field markers for the text nodes that need refreshing
-#[derive(Component, Default)] struct PawnAgeTextUIMarker {}
-#[derive(Component, Default)] struct PawnStateTextUIMarker {}
-```
-
-Spawn = build the tree once with the bundle helpers; update = query
-`Query<&mut Text, With<PawnAgeTextUIMarker>>` and overwrite the string. Don't
-despawn and respawn a panel to refresh a value.
+Spawn = build the tree once with the bundle helpers; update = the flat query.
+Don't despawn and respawn a panel to refresh a value.
 
 Panels react to `EntityStateChangeEvent` / domain events via observers rather
 than polling every frame.

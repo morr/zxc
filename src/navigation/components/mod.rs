@@ -10,26 +10,17 @@ pub struct PathfindingResult {
     pub path: Option<Vec<IVec2>>,
     pub start_tile: IVec2,
     pub end_tile: IVec2,
+    /// Сколько занял сам поиск — замеряется в async-блоке, снимается в
+    /// `listen_for_pathfinding_async_tasks`.
+    pub duration: std::time::Duration,
 }
 
+/// Один таск на сущность: новый запрос вытесняет старый, а дроп `Task` его
+/// отменяет. Вектор тут был нужен только пока счётчик очереди уменьшался внутри
+/// самой future — непоплленный таск утёк бы в счётчике; теперь счётчик
+/// производный (`diagnostics::PATHFINDING_IN_FLIGHT`), и вектор не нужен.
 #[derive(Component, Debug)]
-pub struct PathfindingTask(pub Vec<Task<PathfindingResult>>);
-// I want to monitor the size of the async queue so I store multiple tasks instead of a single
-// task. It is done so becuse inside of spawned tasks I decrement queue_counter and thus
-// the task must always be executed. But under heavy load task may not be executed
-// at all becuase if we store only single task in  Entity, the old PathfindingTask
-// may be overriden be a new PathfindingTask and thus old tasks is never polled, which
-// under heavy load may lead to the task being dropped from the queue.
-
-impl PathfindingTask {
-    pub fn new(task: Task<PathfindingResult>) -> Self {
-        Self(vec![task])
-    }
-
-    pub fn push(&mut self, task: Task<PathfindingResult>) {
-        self.0.push(task);
-    }
-}
+pub struct PathfindingTask(pub Task<PathfindingResult>);
 
 #[derive(EntityEvent, Debug)]
 pub struct PathfindRequestEvent {

@@ -12,7 +12,7 @@ src/
 ├── config.rs          # RON config loading, `config()`, z-index constants
 ├── state.rs           # AppState (Loading → Playing)
 ├── events.rs          # cross-cutting events
-├── ai.rs  assets.rs  async_queue.rs  camera.rs  daylight.rs  feedable.rs
+├── ai.rs  assets.rs  camera.rs  daylight.rs  diagnostics.rs  feedable.rs
 ├── input.rs  restable.rs  tasks_queue.rs        # single-file features
 ├── carryable/  commandable/  map/  movable/  navigation/  pawn/
 ├── story_time/  structure/  ui/  user_selection/  workable/   # multi-file features
@@ -33,7 +33,7 @@ feature, never by ECS role.
 
 `main.rs` registers ~30 plugins in two `.add_plugins((..))` tuples:
 
-1. **Infrastructure** — daylight, camera, story_time, async_queue, assets, map,
+1. **Infrastructure** — daylight, camera, story_time, diagnostics, assets, map,
    navigation, user_selection, structure, ui (`#[cfg(feature = "debug_ui")]`),
    input, tasks_queue
 2. **Entity behaviour** — ai, pawn, restable, feedable, movable, commandable,

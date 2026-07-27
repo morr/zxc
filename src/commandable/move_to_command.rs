@@ -1,4 +1,3 @@
-use crate::async_queue::AsyncQueueCounter;
 use crate::commandable::CommandType;
 use crate::commandable::Commandable;
 use crate::commandable::InternalCommandInterruptEvent;
@@ -7,7 +6,6 @@ use crate::movable::Movable;
 use crate::movable::MovableReachedDestinationEvent;
 use crate::movable::MovableState;
 use crate::navigation::ArcNavmesh;
-use crate::navigation::PathfindingTask;
 use crate::prelude::*;
 pub struct MoveToCommandPlugin;
 
@@ -32,9 +30,8 @@ pub struct MoveToCommand {
 fn execute_command(
     event: On<MoveToCommand>,
     mut commands: Commands,
-    mut query: Query<(&Transform, &mut Movable, Option<&mut PathfindingTask>)>,
+    mut query: Query<(&Transform, &mut Movable)>,
     arc_navmesh: Res<ArcNavmesh>,
-    queue_counter: Res<AsyncQueueCounter>,
 ) -> Result {
     let MoveToCommand {
         commandable_entity,
@@ -43,15 +40,13 @@ fn execute_command(
 
     // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
     // (настроен на `warn` в `main.rs`).
-    let (transform, mut movable, mut maybe_pathfinding_task) = query.get_mut(commandable_entity)?;
+    let (transform, mut movable) = query.get_mut(commandable_entity)?;
 
     movable.to_pathfinding_async(
         commandable_entity,
         transform.translation.truncate().world_pos_to_grid(),
         grid_tile,
         &arc_navmesh,
-        &queue_counter,
-        maybe_pathfinding_task.as_deref_mut(),
         &mut commands,
     );
 

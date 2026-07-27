@@ -1,8 +1,11 @@
 use crate::ui::headline_text_bundle;
 
 use crate::assets::FontAssets;
-use crate::async_queue::AsyncQueueCounter;
+use bevy::diagnostic::DiagnosticsStore;
+
 use crate::config::DebugNoiseState;
+use crate::diagnostics::PATHFINDING_DURATION_MS;
+use crate::diagnostics::PATHFINDING_IN_FLIGHT;
 use crate::prelude::*;
 use crate::ui::DebugGridState;
 use crate::ui::DebugMovepathState;
@@ -40,7 +43,7 @@ pub fn render_debug_ui_info(
     mut commands: Commands,
     font_assets: Res<FontAssets>,
     root_ui_id: Single<Entity, With<DebugUiContainerMarker>>,
-    async_queue_counter: Res<AsyncQueueCounter>,
+    diagnostics: Res<DiagnosticsStore>,
 ) {
     let mut root_ui_commands = commands.entity(*root_ui_id);
 
@@ -49,7 +52,7 @@ pub fn render_debug_ui_info(
             (debug_ui_window_node::<DebugInfoUIMarker>()),
             children![
                 (
-                    headline_text_bundle(format_headline(&async_queue_counter), &font_assets),
+                    headline_text_bundle(format_headline(&diagnostics), &font_assets),
                     DebugUiHeadlineUIMarker::default(),
                 ),
                 (
@@ -86,15 +89,32 @@ pub fn render_debug_ui_info(
 }
 
 pub fn update_debug_ui_headline(
-    async_queue_counter: Res<AsyncQueueCounter>,
+    diagnostics: Res<DiagnosticsStore>,
     text: Single<&mut Text, With<DebugUiHeadlineUIMarker>>,
 ) {
     text.into_inner()
-        .set_if_neq(Text(format_headline(&async_queue_counter)));
+        .set_if_neq(Text(format_headline(&diagnostics)));
 }
 
-fn format_headline(async_queue_counter: &Res<AsyncQueueCounter>) -> String {
-    format!("AsyncQueue: {}", async_queue_counter.get())
+/// Заголовок debug-панели: сколько поисков пути в полёте, среднее время поиска
+/// и сколько всего сущностей в мире (последнее — от `EntityCountDiagnosticsPlugin`).
+fn format_headline(diagnostics: &Res<DiagnosticsStore>) -> String {
+    let in_flight = diagnostics
+        .get(&PATHFINDING_IN_FLIGHT)
+        .and_then(|diagnostic| diagnostic.value())
+        .unwrap_or_default();
+    let duration_ms = diagnostics
+        .get(&PATHFINDING_DURATION_MS)
+        .and_then(|diagnostic| diagnostic.average())
+        .unwrap_or_default();
+    let entities = diagnostics
+        .get(&bevy::diagnostic::EntityCountDiagnosticsPlugin::ENTITY_COUNT)
+        .and_then(|diagnostic| diagnostic.value())
+        .unwrap_or_default();
+
+    format!(
+        "pathfinding: {in_flight:.0} in flight, {duration_ms:.2} ms avg\nentities: {entities:.0}"
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

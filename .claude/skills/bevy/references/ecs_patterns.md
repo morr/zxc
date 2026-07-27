@@ -146,10 +146,13 @@ every frame; state transitions already carry their own event.
 
 ## 6. Async work off the main thread
 
-Pathfinding requests go through `async_queue` rather than running A* inline: the
-requesting system pushes a request, a task computes it off-thread, and a polling
-system applies the result. Any new multi-frame computation should reuse that
-queue instead of blocking a system.
+Pathfinding runs off-thread rather than inline: `Movable::to_pathfinding_async`
+spawns the A* search on `AsyncComputeTaskPool` and stores the handle in a
+`PathfindingTask` component (one per entity — a new request replaces the old one,
+and dropping a `Task` cancels it). `listen_for_pathfinding_async_tasks` polls it
+with `bevy::tasks::futures::check_ready` and applies the result. How many searches
+are in flight and how long they take are `Diagnostic`s (`src/diagnostics.rs`), not a
+hand-maintained counter. Any new multi-frame computation should follow that shape.
 
 ## 7. Components hold data plus their own invariants
 

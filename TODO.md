@@ -316,14 +316,14 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] Диагностика `pathfinding/in_flight`: система суммирует длины `PathfindingTask`-векторов — счётчик становится производным; атомик и его протаскивание в future удаляются. Заодно пересмотреть, нужен ли Vec: дроп `Task` отменяет таск, утечки счётчика больше нет.
-- [ ] Диагностика `pathfinding/duration_ms`: `Instant::now()` в async-блоке (`src/movable/components.rs:103-111`), elapsed в `PathfindingResult`, `add_measurement` в поллинг-системе.
-- [ ] `EntityCountDiagnosticsPlugin` (+`FrameTimeDiagnosticsPlugin` при желании) за `#[cfg(feature = "debug_ui")]` — дешёвый детектор утечек сущностей для симуляции.
-- [ ] Debug-панель читает `Res<DiagnosticsStore>` вместо `AsyncQueueCounter`; ресурс удалить.
+- [x] Диагностика `pathfinding/in_flight`: система суммирует длины `PathfindingTask`-векторов — счётчик становится производным; атомик и его протаскивание в future удаляются. Заодно пересмотреть, нужен ли Vec: дроп `Task` отменяет таск, утечки счётчика больше нет. _(Vec убран — один таск на сущность)_
+- [x] Диагностика `pathfinding/duration_ms`: `Instant::now()` в async-блоке (`src/movable/components.rs:103-111`), elapsed в `PathfindingResult`, `add_measurement` в поллинг-системе.
+- [x] `EntityCountDiagnosticsPlugin` (+`FrameTimeDiagnosticsPlugin` при желании) за `#[cfg(feature = "debug_ui")]` — дешёвый детектор утечек сущностей для симуляции. _(FrameTime не добавлял: FPS уже показывает Metal HUD, см. комментарий в `main.rs`)_
+- [x] Debug-панель читает `Res<DiagnosticsStore>` вместо `AsyncQueueCounter`; ресурс удалить. _(вместе с ним удалён весь модуль `async_queue`; правки в CLAUDE.md и bevy skill)_
 
 **Критерии:**
 
-- [ ] В debug-панели видны in-flight/duration/entity count; `AsyncQueueCounter` удалён; смоук — pathfinding работает.
+- [x] В debug-панели видны in-flight/duration/entity count; `AsyncQueueCounter` удалён; смоук — pathfinding работает. _(заголовок панели: «pathfinding: 0 in flight, 0.02 ms avg / entities: 39875»; за прогон 20 `MovableReachedDestinationEvent`, 21 `CommandCompleteEvent`, 0 паник; `grep AsyncQueue src/` — 0)_
 
 ### C4. Тайлсет одним stacked-PNG через `ImageArrayLayout` — ОТМЕНЕНО
 
@@ -402,7 +402,7 @@ cargo clippy -- -D warnings
 - [x] B5 SubStates
 - [ ] C1 Движение в FixedUpdate
 - [~] C2 Атлас деревьев — отменено
-- [ ] C3 Diagnostics API
+- [x] C3 Diagnostics API
 - [~] C4 Тайлсет stacked-PNG — отменено
 - [ ] C5 PanCamera (опционально)
 - [ ] C6 BRP-смоук-тест (опционально)
@@ -509,3 +509,10 @@ cargo clippy -- -D warnings
   системой на `OnEnter(AppState::Playing)`. Порядок безопасен: карта строится в
   `OnExit(Loading)`, то есть до создания sub-state, поэтому `spawn_navmesh_tiles`
   видит уже заполненный навмеш (проверено: 250 000 тайлов слоя на старте).
+- **C3.** Модуль `async_queue` удалён целиком: после того как счётчик стал производным
+  (`Diagnostics`-система считает живые `PathfindingTask`), от него оставался только
+  однострочный хелпер над `AsyncComputeTaskPool`. Заодно ушёл `Vec<Task>` в
+  `PathfindingTask` — он существовал ровно потому, что непоплленный дропнутый таск
+  утёк бы в счётчике (об этом был комментарий в коде); теперь новый запрос вытесняет
+  старый, а дроп `Task` его отменяет. Поллинг-система заодно распрямилась: вместо
+  `retain_mut` с вложенными ветками — линейные `let ... else`.

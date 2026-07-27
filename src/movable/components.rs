@@ -1,5 +1,3 @@
-use crate::async_queue::AsyncQueueCounter;
-use crate::async_queue::spawn_async_task;
 use crate::navigation::ArcNavmesh;
 use crate::navigation::PathfindingResult;
 use crate::navigation::PathfindingTask;
@@ -91,8 +89,6 @@ impl Movable {
         start_tile: IVec2,
         end_tile: IVec2,
         arc_navmesh: &Res<ArcNavmesh>,
-        queue_counter: &Res<AsyncQueueCounter>,
-        maybe_pathfinding_task: Option<&mut PathfindingTask>,
         commands: &mut Commands,
     ) {
         // println!("MovableState {:?}=>{:?}", self.state, MovableState::Pathfinding(end_tile));
@@ -101,21 +97,21 @@ impl Movable {
         // commands.trigger(log_event!(EntityStateChangeEvent(entity, self.state.clone())));
 
         let navmesh_arc_clone = arc_navmesh.0.clone();
-        let task = spawn_async_task(queue_counter, async move {
+        let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
+            let started_at = std::time::Instant::now();
             let navmesh = navmesh_arc_clone.read().unwrap();
 
             PathfindingResult {
                 start_tile,
                 end_tile,
                 path: astar_pathfinding(&navmesh, &start_tile, &end_tile),
+                duration: started_at.elapsed(),
             }
         });
 
-        if let Some(pathfinding_task) = maybe_pathfinding_task {
-            pathfinding_task.push(task);
-        } else {
-            commands.entity(entity).insert(PathfindingTask::new(task));
-        }
+        // Вставка вытесняет прошлый таск этой сущности; его дроп отменяет поиск,
+        // ответ которого всё равно был бы отброшен как устаревший.
+        commands.entity(entity).insert(PathfindingTask(task));
     }
 
     pub fn to_pathfinding_error(

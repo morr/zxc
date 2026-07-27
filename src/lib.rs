@@ -5,12 +5,12 @@ pub mod state;
 
 pub mod ai;
 pub mod assets;
-pub mod async_queue;
 pub mod camera;
 pub mod carryable;
 pub mod commandable;
 pub mod config;
 pub mod daylight;
+pub mod diagnostics;
 pub mod feedable;
 pub mod input;
 pub mod map;

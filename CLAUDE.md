@@ -59,7 +59,7 @@ cargo test test_name --verbose   # single test
 
 ### Plugin System
 Each feature is a Bevy plugin registered in `main.rs`. Plugins are split into two groups:
-1. **Infrastructure**: daylight, camera, story_time, async_queue, assets, map, navigation, user_selection, structure, ui, input, tasks_queue
+1. **Infrastructure**: daylight, camera, story_time, diagnostics, assets, map, navigation, user_selection, structure, ui, input, tasks_queue
 2. **Entity behavior**: ai, pawn, restable, feedable, movable, commandable, workable, carryable
 
 ### Module Convention
@@ -77,7 +77,7 @@ Type-safe command queue, 9 `CommandType` variants (move_to, work_on, feed, sleep
 Central `TasksQueue` holds work requests. The AI system assigns tasks to pawns based on their current needs (hunger, fatigue) and available work.
 
 ### Navigation (`navigation/`)
-A* pathfinding with navmesh, async pathfinding requests via `async_queue` to avoid frame stutter, and occupation tracking for dynamic obstacles.
+A* pathfinding with navmesh, async pathfinding on `AsyncComputeTaskPool` (one `PathfindingTask` per entity, polled with `check_ready`) to avoid frame stutter, and occupation tracking for dynamic obstacles.
 
 ### Configuration (`config.rs` + `resources/config.ron`)
 RON-based global config loaded at startup. Accessed via `config()` (returns `&'static RootConfig`). Config has derived fields computed by `calculate_derived_fields()`. Covers: grid, time, pawn behavior, farming, movement costs, rest/food systems.

@@ -17,7 +17,7 @@ use zxc::restable::Restable;
 use zxc::structure::Farm;
 use zxc::workable::Workable;
 use zxc::{
-    ai, assets, async_queue, camera, carryable, commandable, daylight, feedable, input, map,
+    ai, assets, camera, carryable, commandable, daylight, diagnostics, feedable, input, map,
     movable, navigation, pawn, restable, story_time, structure, tasks_queue, ui, user_selection,
     workable,
 };
@@ -70,7 +70,7 @@ fn main() {
             daylight::DaylightPlugin,
             camera::CameraPlugin,
             story_time::StoryTimePlugin,
-            async_queue::AsyncQueuePlugin,
+            diagnostics::GameDiagnosticsPlugin,
             assets::AssetsPlugin,
             map::MapPlugin,
             navigation::NavigationPlugin,
