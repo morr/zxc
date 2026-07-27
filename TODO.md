@@ -241,11 +241,12 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] `Hovered::default()` в бандл; в `update_toggle_buttons` подмешивать hover/pressed к выбранному цвету.
+- [x] `Hovered::default()` в бандл; в `update_toggle_buttons` подмешивать hover/pressed к выбранному цвету. _(подмешивается белым через `lighten_color`: +0.12 на hover, +0.24 на pressed — работает и поверх активного зелёного, и поверх неактивного тёмного)_
+- [x] Дополнительно: run condition системы расширен на `Changed<Hovered>`/`Added<Pressed>`/`any_component_removed::<Pressed>` — иначе гейт по `state_changed` (из B3) съедал бы подсветку.
 
 **Критерии:**
 
-- [ ] Кнопка визуально реагирует на наведение и нажатие; active/inactive-логика не сломана.
+- [x] Кнопка визуально реагирует на наведение и нажатие; active/inactive-логика не сломана. _(BRP: активная кнопка (0.16, 0.50, 0.20) → hover (0.28, 0.62, 0.32) → pressed (0.40, 0.74, 0.44); после отпускания состояние переключилось, и подсветка легла уже на неактивный цвет (0.21, 0.22, 0.23), увод курсора вернул (0.094, 0.102, 0.110))_
 
 ### B5. Debug-состояния → `SubStates`
 
@@ -388,7 +389,7 @@ cargo clippy -- -D warnings
 - [x] B1 `StateChangeEvent` → OnEnter/OnExit
 - [x] B2 State-теги Commandable (+ починка `exclusive_state_tags!`)
 - [x] B3 UI-текст: маркеры/Text/change detection
-- [ ] B4 Hover/pressed на кнопках
+- [x] B4 Hover/pressed на кнопках
 - [ ] B5 SubStates
 - [ ] C1 Движение в FixedUpdate
 - [ ] C2 Атлас деревьев
@@ -484,3 +485,9 @@ cargo clippy -- -D warnings
   Гейты, которые встали: `resource_changed::<TasksQueue>`, `resource_changed::<FoodStock>`,
   `state_changed::<Debug*State>` (через `.or_else`, `.or` в 0.19 deprecated) на подсветку
   кнопок.
+- **B4.** Подсветка — подмешивание белого (`lighten_color`), а не отдельная палитра:
+  цвет кнопки зависит от active/inactive, и две готовые пары цветов пришлось бы держать
+  синхронно. Важный побочный эффект B3: гейт `state_changed` на `update_toggle_buttons`
+  делал подсветку мёртвой — в run condition добавлены `any_match_filter::<(Or<(Changed<Hovered>,
+  Added<Pressed>)>, With<DebugToggleButton>)>` и `any_component_removed::<Pressed>`
+  (удаление компонента `Changed` не ловит).

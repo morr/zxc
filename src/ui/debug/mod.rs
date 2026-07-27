@@ -7,6 +7,9 @@ mod noise;
 mod tasks_queue;
 mod toggles;
 pub use self::{grid::*, info::*, movepath::*, navmesh::*, noise::*, tasks_queue::*, toggles::*};
+use bevy::picking::hover::Hovered;
+use bevy::ui::Pressed;
+
 use crate::config::DebugNoiseState;
 use crate::ui::UiOpacity;
 use crate::ui::ui_color;
@@ -40,12 +43,21 @@ impl Plugin for UiDebugPlugin {
                 Update,
                 (
                     handle_debug_info_keys,
-                    // подсветка кнопок зависит только от четырёх debug-состояний
+                    // подсветка кнопок зависит от четырёх debug-состояний плюс
+                    // hover/pressed самой кнопки; снятие `Pressed` — отдельным
+                    // условием, `Changed` удаление компонента не ловит
                     update_toggle_buttons.run_if(
                         state_changed::<DebugGridState>
                             .or_else(state_changed::<DebugNavmeshState>)
                             .or_else(state_changed::<DebugNoiseState>)
-                            .or_else(state_changed::<DebugMovepathState>),
+                            .or_else(state_changed::<DebugMovepathState>)
+                            .or_else(
+                                any_match_filter::<(
+                                    Or<(Changed<Hovered>, Added<Pressed>)>,
+                                    With<DebugToggleButton>,
+                                )>,
+                            )
+                            .or_else(any_component_removed::<Pressed>),
                     ),
                 )
                     .run_if(in_state(AppState::Playing)),

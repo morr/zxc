@@ -1,4 +1,6 @@
 use bevy::ecs::system::IntoObserverSystem;
+use bevy::picking::hover::Hovered;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::assets::FontAssets;
@@ -26,6 +28,9 @@ pub enum DebugToggleButton {
 }
 
 const TOGGLE_ACTIVE_COLOR: Color = Color::srgba(0.16, 0.5, 0.2, 0.9);
+/// Насколько светлее становится кнопка под курсором и при нажатии.
+const TOGGLE_HOVER_LIGHTEN: f32 = 0.12;
+const TOGGLE_PRESSED_LIGHTEN: f32 = 0.24;
 
 pub fn render_debug_toggles(
     mut commands: Commands,
@@ -130,6 +135,10 @@ fn spawn_toggle<M>(
             Button,
             kind,
             Pickable::default(),
+            // `Hovered` обновляет UI-picking-бэкенд; `Pressed` вставляет
+            // `bevy_ui_widgets::Button` — оба нужны для подсветки в
+            // `update_toggle_buttons`.
+            Hovered::default(),
             Node {
                 padding: UiRect {
                     top: px(4.),
@@ -160,22 +169,36 @@ pub fn update_toggle_buttons(
     navmesh: Res<State<DebugNavmeshState>>,
     noise: Res<State<DebugNoiseState>>,
     movepath: Res<State<DebugMovepathState>>,
-    mut buttons: Query<(Entity, &DebugToggleButton, &mut BackgroundColor)>,
+    mut buttons: Query<(
+        Entity,
+        &DebugToggleButton,
+        &Hovered,
+        Has<Pressed>,
+        &mut BackgroundColor,
+    )>,
     children_query: Query<&Children>,
     mut texts: Query<&mut Text>,
 ) {
-    for (entity, toggle, mut background) in buttons.iter_mut() {
+    for (entity, toggle, hovered, is_pressed, mut background) in buttons.iter_mut() {
         let is_active = match toggle {
             DebugToggleButton::Grid => *grid.get() == DebugGridState::Visible,
             DebugToggleButton::Navmesh => *navmesh.get() == DebugNavmeshState::Visible,
             DebugToggleButton::Noise => *noise.get() != DebugNoiseState::Hidden,
             DebugToggleButton::Movepath => *movepath.get() == DebugMovepathState::Visible,
         };
-        background.set_if_neq(BackgroundColor(if is_active {
+        let base = if is_active {
             TOGGLE_ACTIVE_COLOR
         } else {
             ui_color(UiOpacity::Heavy)
-        }));
+        };
+        let lighten = if is_pressed {
+            TOGGLE_PRESSED_LIGHTEN
+        } else if hovered.get() {
+            TOGGLE_HOVER_LIGHTEN
+        } else {
+            0.0
+        };
+        background.set_if_neq(BackgroundColor(lighten_color(base, lighten)));
 
         // the noise toggle cycles through layers, show the current one
         if matches!(toggle, DebugToggleButton::Noise)
@@ -194,4 +217,19 @@ pub fn update_toggle_buttons(
             ));
         }
     }
+}
+
+/// Подмешивает белого, не трогая альфу, — так подсветка работает и на активном
+/// (зелёном), и на неактивном (тёмном) цвете кнопки.
+fn lighten_color(color: Color, amount: f32) -> Color {
+    if amount == 0.0 {
+        return color;
+    }
+    let srgba = Srgba::from(color);
+    Color::from(Srgba {
+        red: (srgba.red + amount).min(1.0),
+        green: (srgba.green + amount).min(1.0),
+        blue: (srgba.blue + amount).min(1.0),
+        alpha: srgba.alpha,
+    })
 }
