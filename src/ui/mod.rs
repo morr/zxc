@@ -64,7 +64,7 @@ pub fn ui_color(opacity: UiOpacity) -> Color {
 //     ui_color(opacity).into()
 // }
 
-fn render_entity_node_bunlde<T: TargetEntityUiMarker>(
+fn render_entity_node_bundle<T: TargetEntityUiMarker>(
     target_id: Entity,
     opacity: UiOpacity,
 ) -> (Node, BackgroundColor, T) {
@@ -88,7 +88,7 @@ fn render_entity_node_bunlde<T: TargetEntityUiMarker>(
     )
 }
 
-fn render_node_bunlde<T: Default>(opacity: UiOpacity) -> (Node, BackgroundColor, T) {
+fn render_node_bundle<T: Default>(opacity: UiOpacity) -> (Node, BackgroundColor, T) {
     (
         Node {
             display: Display::Flex,
@@ -108,7 +108,7 @@ fn render_node_bunlde<T: Default>(opacity: UiOpacity) -> (Node, BackgroundColor,
     )
 }
 
-fn render_entity_component_node_bunlde<T: Default>() -> (Node, T) {
+fn render_entity_component_node_bundle<T: Default>() -> (Node, T) {
     (
         Node {
             display: Display::Flex,

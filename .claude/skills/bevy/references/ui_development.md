@@ -27,13 +27,43 @@ pub fn ui_color(opacity: UiOpacity) -> Color;
 Use these instead of literal colors or spacings. Panels are built from the bundle
 helpers in `src/ui/mod.rs` rather than hand-written `Node`s:
 
-- `render_entity_node_bunlde::<T>(target_id, opacity)` — root panel bound to an entity
-- `render_node_bunlde::<T>(opacity)` — root panel with no entity target
-- `render_entity_component_node_bunlde::<T>()` — a column section inside a panel
+- `render_entity_node_bundle::<T>(target_id, opacity)` — root panel bound to an entity
+- `render_node_bundle::<T>(opacity)` — root panel with no entity target
+- `render_entity_component_node_bundle::<T>()` — a column section inside a panel
 - `headline_text_bundle(text, &font_assets)` — 18 px title
-- `property_text_bundle::<T>(text, &font_assets)` — 16 px labelled value
+- `property_text_bundle::<T>(text, &font_assets)` — 16 px labelled value, marker via `Default`
+- `marked_property_text_bundle(marker, text, &font_assets)` — same, marker passed by value
 
-(The `bunlde` typo is the existing spelling — match it, don't half-rename.)
+## Updating panel text
+
+A text node carries a marker that knows **which entity** it shows and **which
+field** of it, e.g. `PawnTextUIMarker { pawn_id, field: PawnTextField::PawnState }`.
+The update system is then one flat pass — no walking `Children` from the panel root:
+
+```rust
+fn update_pawn_ui(
+    mut texts: Query<(&mut Text, &PawnTextUIMarker)>,
+    pawns: Query<(&Pawn, &Movable, …)>,
+) {
+    for (mut text, marker) in &mut texts {
+        let Ok((pawn, movable, …)) = pawns.get(marker.pawn_id) else { continue };
+        text.set_if_neq(Text(match marker.field { … }));
+    }
+}
+```
+
+- **One marker component with a field enum, not a type per field.** Several
+  `Query<(&mut Text, &MarkerA)>` / `&MarkerB` params in one system are rejected as
+  conflicting access — Bevy cannot prove the markers never share an entity.
+- **`&mut Text` + `set_if_neq`, never `TextUiWriter`** — the writer is only for
+  multi-span text, and this project has none. `set_if_neq` is what keeps `Text`
+  undirtied, so relayout does not run every tick. (`Text2d` has no `PartialEq`;
+  compare `text.0` by hand.)
+- Gate a system with `run_if(resource_changed::<R>)` / `state_changed::<S>` only
+  when the source really is that resource or state. A counter behind interior
+  mutability (`AsyncQueueCounter` = `Arc<AtomicI32>`) never trips
+  `resource_changed`, and relationship components (`Carrying`) do not trip
+  `Changed` when they are removed.
 
 ## 0.19 node / text API
 

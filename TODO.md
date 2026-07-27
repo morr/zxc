@@ -221,15 +221,15 @@ cargo clippy -- -D warnings
 
 **Что сделать (по коммиту на слой/панель):**
 
-- [ ] В маркеры текстовых нод положить target: `struct PawnStateTextUIMarker(Entity)` и т.д. — спавн-сайт (`render_pawn_ui`, `pawn.rs:287`) уже владеет `pawn_id`.
-- [ ] Системы обновления → плоские: `for (mut text, marker) in &mut q { let Ok(pawn) = pawns.get(marker.0) else { continue }; .. }`. Удалить рекурсивный хелпер и мега-запросы (~150 строк только в pawn.rs). Бонус: несколько одновременных панелей (hovered + selected) работают без спецлогики.
-- [ ] `TextUiWriter` → `Query<&mut Text>`/`Single<&mut Text, With<Marker>>` во всех перечисленных местах.
-- [ ] Гейты: `run_if(resource_changed::<FoodStock>)` (`items_stock.rs:20-26`), `resource_changed::<TasksQueue>` (`debug/tasks_queue.rs:57`), `resource_changed::<AsyncQueueCounter>` (`debug/info.rs:89-95`); `update_toggle_buttons` (`toggles.rs:160-195`) — на `state_changed`-условия или перенести в Activate-наблюдатели; pawn/farm — `Changed<Pawn>`/`Changed<Farm>` на сущности-источнике. Дата-время в `simulation_state` меняется каждый тик — не гейтить.
-- [ ] Попутно исправить опечатку `render_..._bunlde` → `..._bundle` (LSP rename), раз файлы всё равно трогаются; после — убрать пометку «match the typo» из bevy skill (`ui_development.md`).
+- [x] В маркеры текстовых нод положить target: `struct PawnStateTextUIMarker(Entity)` и т.д. — спавн-сайт (`render_pawn_ui`, `pawn.rs:287`) уже владеет `pawn_id`. _(один маркер с полем-перечислением вместо типа на поле — см. «Решения»)_
+- [x] Системы обновления → плоские: `for (mut text, marker) in &mut q { let Ok(pawn) = pawns.get(marker.0) else { continue }; .. }`. Удалить рекурсивный хелпер и мега-запросы (~150 строк только в pawn.rs). Бонус: несколько одновременных панелей (hovered + selected) работают без спецлогики. _(рекурсия была в пяти файлах, не в трёх: pawn, farm, debug/tasks_queue, bed, carryable; мёртвая копия в storage.rs удалена)_
+- [x] `TextUiWriter` → `Query<&mut Text>`/`Single<&mut Text, With<Marker>>` во всех перечисленных местах. _(+ `Text2dWriter` в `pawn/systems.rs`)_
+- [x] Гейты: `run_if(resource_changed::<FoodStock>)` (`items_stock.rs:20-26`), `resource_changed::<TasksQueue>` (`debug/tasks_queue.rs:57`), `resource_changed::<AsyncQueueCounter>` (`debug/info.rs:89-95`); `update_toggle_buttons` (`toggles.rs:160-195`) — на `state_changed`-условия или перенести в Activate-наблюдатели; pawn/farm — `Changed<Pawn>`/`Changed<Farm>` на сущности-источнике. Дата-время в `simulation_state` меняется каждый тик — не гейтить. _(кроме `AsyncQueueCounter` и `Changed<Pawn>`/`Changed<Farm>` — оба не годятся, см. «Решения»)_
+- [x] Попутно исправить опечатку `render_..._bunlde` → `..._bundle`, раз файлы всё равно трогаются; после — убрать пометку «match the typo» из bevy skill (`ui_development.md`). _(32 вхождения; секция skill переписана под новую схему маркеров)_
 
 **Критерии:**
 
-- [ ] Панели pawn/farm/hovered/selected/items/speed показывают те же значения (визуальная проверка + BRP-подсчёт `Text`-нод); рекурсивных обходов `Children` в UI — 0; `TextUiWriter` — 0.
+- [x] Панели pawn/farm/hovered/selected/items/speed показывают те же значения (визуальная проверка + BRP-подсчёт `Text`-нод); рекурсивных обходов `Children` в UI — 0; `TextUiWriter` — 0. _(живой смоук: панель пешки — все 14 полей, обновляются на ходу (`hunger: 93.48 → 84.59 → 75.70`); farm/bed/carryable/tile — те же значения; `TasksQueue: 5 → 0`, склад еды `20 → 16`, дата-время идёт; подсветка тумблера под `state_changed` переключается 0.102 ↔ 0.5)_
 
 **Риски:** самый объёмный пункт фазы — резать по панели на коммит. `Changed<Pawn>` пропустит обновление, если значение меняется мимо `&mut Pawn` — проверить перед гейтингом.
 
@@ -387,7 +387,7 @@ cargo clippy -- -D warnings
 - [x] A7 `close_on_esc` run condition (Esc — за ручной проверкой)
 - [x] B1 `StateChangeEvent` → OnEnter/OnExit
 - [x] B2 State-теги Commandable (+ починка `exclusive_state_tags!`)
-- [ ] B3 UI-текст: маркеры/Text/change detection
+- [x] B3 UI-текст: маркеры/Text/change detection
 - [ ] B4 Hover/pressed на кнопках
 - [ ] B5 SubStates
 - [ ] C1 Движение в FixedUpdate
@@ -468,3 +468,19 @@ cargo clippy -- -D warnings
   через `set`. Расхождение «состояние ↔ тег» на один кадр остаётся by design (поле
   меняется сразу, тег — на флаше), поэтому guard-макросы `ensure_state!`/`continue_unless!`
   оставлены как вторая линия.
+- **B3.** Резалось на 4 коммита (pawn / farm / остальные панели + `TextUiWriter` / гейты
+  и опечатка). Три решения против буквы ТЗ:
+  1. **Один маркер с полем-перечислением**, а не тип-маркер на каждое значение: несколько
+     `Query<(&mut Text, &MarkerX)>` в одной системе Bevy считает конфликтующими по `Text`
+     (он не доказывает, что маркеры не встретятся на одной сущности), и потребовались бы
+     попарные `Without<>` — при 14 полях это комбинаторика.
+  2. **`set_if_neq` вместо `Changed<Pawn>`/`Changed<Farm>`**: `Carrying` — компонент
+     отношения, при удалении `Changed` не срабатывает, и «отдал последний предмет»
+     потерялось бы. Дорогая часть — не `format!`, а мутация `Text` (relayout), её
+     `set_if_neq` и снимает.
+  3. **`AsyncQueueCounter` не гейтится** `resource_changed`: внутри `Arc<AtomicI32>`,
+     мутация идёт мимо `ResMut`, условие не сработает никогда. Ресурс всё равно уходит
+     в C3, там и решится.
+  Гейты, которые встали: `resource_changed::<TasksQueue>`, `resource_changed::<FoodStock>`,
+  `state_changed::<Debug*State>` (через `.or_else`, `.or` в 0.19 deprecated) на подсветку
+  кнопок.

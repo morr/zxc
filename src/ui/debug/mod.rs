@@ -7,6 +7,7 @@ mod noise;
 mod tasks_queue;
 mod toggles;
 pub use self::{grid::*, info::*, movepath::*, navmesh::*, noise::*, tasks_queue::*, toggles::*};
+use crate::config::DebugNoiseState;
 use crate::ui::UiOpacity;
 use crate::ui::ui_color;
 
@@ -37,7 +38,17 @@ impl Plugin for UiDebugPlugin {
             )
             .add_systems(
                 Update,
-                (handle_debug_info_keys, update_toggle_buttons).run_if(in_state(AppState::Playing)),
+                (
+                    handle_debug_info_keys,
+                    // подсветка кнопок зависит только от четырёх debug-состояний
+                    update_toggle_buttons.run_if(
+                        state_changed::<DebugGridState>
+                            .or_else(state_changed::<DebugNavmeshState>)
+                            .or_else(state_changed::<DebugNoiseState>)
+                            .or_else(state_changed::<DebugMovepathState>),
+                    ),
+                )
+                    .run_if(in_state(AppState::Playing)),
             );
     }
 }

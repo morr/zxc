@@ -6,8 +6,8 @@ use crate::structure::Storage;
 use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
-use crate::ui::render_entity_component_node_bunlde;
-use crate::ui::render_entity_node_bunlde;
+use crate::ui::render_entity_component_node_bundle;
+use crate::ui::render_entity_node_bundle;
 #[derive(Component)]
 pub struct StorageUIMarker {
     #[allow(dead_code)]
@@ -46,9 +46,9 @@ pub fn render_storage_ui(
 ) {
     container_ui_commands.with_children(|parent| {
         parent.spawn((
-            render_entity_node_bunlde::<StorageUIMarker>(storage_id, opacity),
+            render_entity_node_bundle::<StorageUIMarker>(storage_id, opacity),
             children![(
-                render_entity_component_node_bunlde::<StorageComponentUIMarker>(),
+                render_entity_component_node_bundle::<StorageComponentUIMarker>(),
                 children![headline_text_bundle(
                     format!("Storage {:?}", storage_id),
                     font_assets,

@@ -7,8 +7,8 @@ use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
 use crate::ui::marked_property_text_bundle;
-use crate::ui::render_entity_component_node_bunlde;
-use crate::ui::render_entity_node_bunlde;
+use crate::ui::render_entity_component_node_bundle;
+use crate::ui::render_entity_node_bundle;
 #[derive(Component)]
 pub struct CarryableUIMarker {
     #[allow(dead_code)]
@@ -69,9 +69,9 @@ pub fn render_carryable_ui(
 
     container_ui_commands.with_children(|parent| {
         parent.spawn((
-            render_entity_node_bunlde::<CarryableUIMarker>(carryable_id, opacity),
+            render_entity_node_bundle::<CarryableUIMarker>(carryable_id, opacity),
             children![(
-                render_entity_component_node_bunlde::<CarryableComponentUIMarker>(),
+                render_entity_component_node_bundle::<CarryableComponentUIMarker>(),
                 children![
                     headline_text_bundle(format!("Carryable {:?}", carryable_id), font_assets,),
                     text(CarryableTextField::Kind, carryable_kind_text(carryable)),

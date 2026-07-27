@@ -19,7 +19,12 @@ impl Plugin for UiItemsStockPlugin {
         app.add_systems(OnExit(AppState::Loading), render_items_stock_ui)
             .add_systems(
                 FixedUpdate,
-                (update_food_stock_text, update_pawn_stock_text)
+                (
+                    // счётчик еды меняется только через `ResMut<FoodStock>`
+                    update_food_stock_text.run_if(resource_changed::<FoodStock>),
+                    // а число пешек — производное от запроса, гейтить нечем
+                    update_pawn_stock_text,
+                )
                     .chain()
                     .run_if(in_state(AppState::Playing)),
             );

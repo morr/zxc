@@ -6,8 +6,8 @@ use crate::prelude::*;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
 use crate::ui::property_text_bundle;
-use crate::ui::render_entity_component_node_bunlde;
-use crate::ui::render_node_bunlde;
+use crate::ui::render_entity_component_node_bundle;
+use crate::ui::render_node_bundle;
 #[derive(Component, Default)]
 pub struct TileUIMarker {}
 
@@ -26,9 +26,9 @@ pub fn render_tile_ui(
 ) {
     container_ui_commands.with_children(|parent| {
         parent.spawn((
-            render_node_bunlde::<TileUIMarker>(opacity),
+            render_node_bundle::<TileUIMarker>(opacity),
             children![(
-                render_entity_component_node_bunlde::<TileComponentUIMarker>(),
+                render_entity_component_node_bundle::<TileComponentUIMarker>(),
                 children![
                     headline_text_bundle(format!("Tile {:?}", grid_tile), font_assets,),
                     property_text_bundle::<TileTextUIMarker>(

@@ -13,8 +13,8 @@ use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
 use crate::ui::marked_property_text_bundle;
-use crate::ui::render_entity_component_node_bunlde;
-use crate::ui::render_entity_node_bunlde;
+use crate::ui::render_entity_component_node_bundle;
+use crate::ui::render_entity_node_bundle;
 /// Маркер корня панели. Сущность-источник теперь носят сами текстовые ноды
 /// (`PawnTextUIMarker`), здесь она остаётся для отладки: по ней видно, чья это
 /// панель, в инспекторе и в BRP.
@@ -148,10 +148,10 @@ pub fn render_pawn_ui(
 
     container_ui_commands.with_children(|parent| {
         parent.spawn((
-            render_entity_node_bunlde::<PawnUIMarker>(pawn_id, opacity),
+            render_entity_node_bundle::<PawnUIMarker>(pawn_id, opacity),
             children![
                 (
-                    render_entity_component_node_bunlde::<PawnComponentUIMarker>(),
+                    render_entity_component_node_bundle::<PawnComponentUIMarker>(),
                     children![
                         headline_text_bundle(format!("Pawn {:?}", pawn_id), font_assets,),
                         text(PawnTextField::PawnState, pawn_state_text(pawn)),
@@ -162,7 +162,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bunlde::<MovableComponentUIMarker>(),
+                    render_entity_component_node_bundle::<MovableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Movable".into(), font_assets),
                         text(PawnTextField::MovableState, movable_state_text(movable)),
@@ -171,7 +171,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bunlde::<RestableComponentUIMarker>(),
+                    render_entity_component_node_bundle::<RestableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Restable".into(), font_assets),
                         text(PawnTextField::RestableState, restable_state_text(restable)),
@@ -182,7 +182,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bunlde::<FeedableComponentUIMarker>(),
+                    render_entity_component_node_bundle::<FeedableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Feedable".into(), font_assets),
                         text(
@@ -192,7 +192,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bunlde::<CommandableComponentUIMarker>(),
+                    render_entity_component_node_bundle::<CommandableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Commandable".into(), font_assets),
                         text(

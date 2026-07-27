@@ -9,8 +9,8 @@ use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
 use crate::ui::marked_property_text_bundle;
-use crate::ui::render_entity_component_node_bunlde;
-use crate::ui::render_entity_node_bunlde;
+use crate::ui::render_entity_component_node_bundle;
+use crate::ui::render_entity_node_bundle;
 use crate::workable::Workable;
 /// Маркер корня панели; сущность-источник носят текстовые ноды, здесь она
 /// остаётся для отладки (инспектор, BRP).
@@ -77,10 +77,10 @@ pub fn render_farm_ui(
 
     container_ui_commands.with_children(|parent| {
         parent.spawn((
-            render_entity_node_bunlde::<FarmUIMarker>(farm_id, opacity),
+            render_entity_node_bundle::<FarmUIMarker>(farm_id, opacity),
             children![
                 (
-                    render_entity_component_node_bunlde::<FarmComponentUIMarker>(),
+                    render_entity_component_node_bundle::<FarmComponentUIMarker>(),
                     children![
                         headline_text_bundle(format!("Farm {:?}", farm_id), font_assets,),
                         text(FarmTextField::FarmState, farm_state_text(farm)),
@@ -89,7 +89,7 @@ pub fn render_farm_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bunlde::<WorkableComponentUIMarker>(),
+                    render_entity_component_node_bundle::<WorkableComponentUIMarker>(),
                     children![
                         headline_text_bundle("Workable".into(), font_assets),
                         text(FarmTextField::WorkableState, workable_state_text(workable)),
