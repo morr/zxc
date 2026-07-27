@@ -6,7 +6,7 @@ use crate::prelude::*;
 use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
-use crate::ui::property_text_bundle;
+use crate::ui::marked_property_text_bundle;
 use crate::ui::render_entity_component_node_bunlde;
 use crate::ui::render_entity_node_bunlde;
 #[derive(Component)]
@@ -24,11 +24,19 @@ impl TargetEntityUiMarker for CarryableUIMarker {
 #[derive(Component, Default)]
 pub struct CarryableComponentUIMarker {}
 
-#[derive(Component, Default)]
-pub struct CarryableKindUIMarker {}
+/// Какое поле предмета показывает текстовая нода.
+#[derive(Clone, Copy)]
+pub enum CarryableTextField {
+    Kind,
+    Amount,
+}
 
-#[derive(Component, Default)]
-pub struct CarryableAmountUIMarker {}
+/// Маркер текстовой ноды со ссылкой на предмет — как `PawnTextUIMarker`.
+#[derive(Component)]
+pub struct CarryableTextUIMarker {
+    carryable_id: Entity,
+    field: CarryableTextField,
+}
 
 pub struct UiCarryablePlugin;
 
@@ -48,6 +56,17 @@ pub fn render_carryable_ui(
     font_assets: &Res<FontAssets>,
     opacity: UiOpacity,
 ) {
+    let text = |field: CarryableTextField, value: String| {
+        marked_property_text_bundle(
+            CarryableTextUIMarker {
+                carryable_id,
+                field,
+            },
+            value,
+            font_assets,
+        )
+    };
+
     container_ui_commands.with_children(|parent| {
         parent.spawn((
             render_entity_node_bunlde::<CarryableUIMarker>(carryable_id, opacity),
@@ -55,14 +74,8 @@ pub fn render_carryable_ui(
                 render_entity_component_node_bunlde::<CarryableComponentUIMarker>(),
                 children![
                     headline_text_bundle(format!("Carryable {:?}", carryable_id), font_assets,),
-                    property_text_bundle::<CarryableKindUIMarker>(
-                        carryable_kind_text(carryable),
-                        font_assets,
-                    ),
-                    property_text_bundle::<CarryableAmountUIMarker>(
-                        carryable_amount_text(carryable),
-                        font_assets,
-                    ),
+                    text(CarryableTextField::Kind, carryable_kind_text(carryable)),
+                    text(CarryableTextField::Amount, carryable_amount_text(carryable)),
                 ],
             ),],
         ));
@@ -70,65 +83,18 @@ pub fn render_carryable_ui(
 }
 
 fn update_carryable_ui(
-    ui_query: Query<(Entity, &CarryableUIMarker)>,
-    texts_query: Query<
-        (
-            Entity,
-            Option<&CarryableKindUIMarker>,
-            Option<&CarryableAmountUIMarker>,
-        ),
-        Or<(With<CarryableKindUIMarker>, With<CarryableAmountUIMarker>)>,
-    >,
-    components_query: Query<&Carryable>,
-    children_query: Query<&Children>,
-    mut writer: TextUiWriter,
+    mut texts: Query<(&mut Text, &CarryableTextUIMarker)>,
+    carryables: Query<&Carryable>,
 ) {
-    for (ui_id, ui_marker) in ui_query.iter() {
-        if let Ok(carryable) = components_query.get(ui_marker.carryable_id)
-            && let Ok(children) = children_query.get(ui_id)
-        {
-            for child in children.iter() {
-                update_text_markers_recursive(
-                    child,
-                    carryable,
-                    &texts_query,
-                    &children_query,
-                    &mut writer,
-                );
-            }
-        }
-    }
-}
+    for (mut text, marker) in &mut texts {
+        let Ok(carryable) = carryables.get(marker.carryable_id) else {
+            continue;
+        };
 
-fn update_text_markers_recursive(
-    entity: Entity,
-    carryable: &Carryable,
-    texts_query: &Query<
-        (
-            Entity,
-            Option<&CarryableKindUIMarker>,
-            Option<&CarryableAmountUIMarker>,
-        ),
-        Or<(With<CarryableKindUIMarker>, With<CarryableAmountUIMarker>)>,
-    >,
-    children_query: &Query<&Children>,
-    writer: &mut TextUiWriter,
-) {
-    if let Ok((text_entity, carryable_kind_marker, carryable_amount_marker)) =
-        texts_query.get(entity)
-    {
-        if carryable_kind_marker.is_some() {
-            *writer.text(text_entity, 0) = carryable_kind_text(carryable);
-        }
-        if carryable_amount_marker.is_some() {
-            *writer.text(text_entity, 0) = carryable_amount_text(carryable);
-        }
-    }
-
-    if let Ok(children) = children_query.get(entity) {
-        for child in children.iter() {
-            update_text_markers_recursive(child, carryable, texts_query, children_query, writer);
-        }
+        text.set_if_neq(Text(match marker.field {
+            CarryableTextField::Kind => carryable_kind_text(carryable),
+            CarryableTextField::Amount => carryable_amount_text(carryable),
+        }));
     }
 }
 

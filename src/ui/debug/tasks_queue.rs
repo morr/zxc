@@ -54,67 +54,24 @@ pub fn render_tasks_ui(
     });
 }
 
+/// Панель одна, поэтому маркеры плоские и `Single` достаточно. Система висит на
+/// `run_if(resource_changed::<TasksQueue>)` — см. регистрацию в `UiDebugPlugin`.
 pub fn update_debug_tasks_queue(
-    ui_id: Single<Entity, With<DebugTasksUIMarker>>,
-    texts_query: Query<
+    headline: Single<&mut Text, With<DebugTasksQueueHeadlineUIMarker>>,
+    details: Single<
+        &mut Text,
         (
-            Entity,
-            Option<&DebugTasksQueueHeadlineUIMarker>,
-            Option<&DebugTasksQueueDetailsUIMarker>,
-        ),
-        Or<(
-            With<DebugTasksQueueHeadlineUIMarker>,
             With<DebugTasksQueueDetailsUIMarker>,
-        )>,
+            Without<DebugTasksQueueHeadlineUIMarker>,
+        ),
     >,
     tasks_queue: Res<TasksQueue>,
-    children_query: Query<&Children>,
-    mut writer: TextUiWriter,
 ) {
-    if let Ok(children) = children_query.get(*ui_id) {
-        for child in children.iter() {
-            update_text_markers_recursive(
-                child,
-                &tasks_queue,
-                &texts_query,
-                &children_query,
-                &mut writer,
-            );
-        }
-    }
-}
+    let mut headline = headline.into_inner();
+    let mut details = details.into_inner();
 
-fn update_text_markers_recursive(
-    entity: Entity,
-    tasks_queue: &Res<TasksQueue>,
-    texts_query: &Query<
-        (
-            Entity,
-            Option<&DebugTasksQueueHeadlineUIMarker>,
-            Option<&DebugTasksQueueDetailsUIMarker>,
-        ),
-        Or<(
-            With<DebugTasksQueueHeadlineUIMarker>,
-            With<DebugTasksQueueDetailsUIMarker>,
-        )>,
-    >,
-    children_query: &Query<&Children>,
-    writer: &mut TextUiWriter,
-) {
-    if let Ok((text_entity, headline_marker, details_marker)) = texts_query.get(entity) {
-        if headline_marker.is_some() {
-            *writer.text(text_entity, 0) = format_headline(tasks_queue);
-        }
-        if details_marker.is_some() {
-            *writer.text(text_entity, 0) = format_details(tasks_queue);
-        }
-    }
-
-    if let Ok(children) = children_query.get(entity) {
-        for child in children.iter() {
-            update_text_markers_recursive(child, tasks_queue, texts_query, children_query, writer);
-        }
-    }
+    headline.set_if_neq(Text(format_headline(&tasks_queue)));
+    details.set_if_neq(Text(format_details(&tasks_queue)));
 }
 
 fn format_headline(tasks_queue: &Res<TasksQueue>) -> String {

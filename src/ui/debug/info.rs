@@ -87,10 +87,10 @@ pub fn render_debug_ui_info(
 
 pub fn update_debug_ui_headline(
     async_queue_counter: Res<AsyncQueueCounter>,
-    text_entity: Single<Entity, With<DebugUiHeadlineUIMarker>>,
-    mut writer: TextUiWriter,
+    text: Single<&mut Text, With<DebugUiHeadlineUIMarker>>,
 ) {
-    *writer.text(*text_entity, 0) = format_headline(&async_queue_counter);
+    text.into_inner()
+        .set_if_neq(Text(format_headline(&async_queue_counter)));
 }
 
 fn format_headline(async_queue_counter: &Res<AsyncQueueCounter>) -> String {

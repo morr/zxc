@@ -7,7 +7,7 @@ use crate::structure::BedOwnedBy;
 use crate::ui::TargetEntityUiMarker;
 use crate::ui::UiOpacity;
 use crate::ui::headline_text_bundle;
-use crate::ui::property_text_bundle;
+use crate::ui::marked_property_text_bundle;
 use crate::ui::render_entity_component_node_bunlde;
 use crate::ui::render_entity_node_bunlde;
 #[derive(Component)]
@@ -25,8 +25,12 @@ impl TargetEntityUiMarker for BedUIMarker {
 #[derive(Component, Default)]
 pub struct BedComponentUIMarker {}
 
-#[derive(Component, Default)]
-pub struct BedOwnerUIMarker {}
+/// Маркер текстовой ноды со ссылкой на кровать. Поле у кровати одно, но схема
+/// та же, что у остальных панелей: плоский запрос вместо обхода `Children`.
+#[derive(Component)]
+pub struct BedOwnerUIMarker {
+    bed_id: Entity,
+}
 
 pub struct UiBedPlugin;
 
@@ -53,7 +57,11 @@ pub fn render_bed_ui(
                 render_entity_component_node_bunlde::<BedComponentUIMarker>(),
                 children![
                     headline_text_bundle(format!("Bed {:?}", bed_id), font_assets,),
-                    property_text_bundle::<BedOwnerUIMarker>(bed_owner_text(owner), font_assets,),
+                    marked_property_text_bundle(
+                        BedOwnerUIMarker { bed_id },
+                        bed_owner_text(owner),
+                        font_assets,
+                    ),
                 ],
             ),],
         ));
@@ -61,47 +69,15 @@ pub fn render_bed_ui(
 }
 
 fn update_bed_ui(
-    ui_query: Query<(Entity, &BedUIMarker)>,
-    texts_query: Query<(Entity, Option<&BedOwnerUIMarker>), Or<(With<BedOwnerUIMarker>,)>>,
-    mut writer: TextUiWriter,
-    components_query: Query<Option<&BedOwnedBy>, With<Bed>>,
-    children_query: Query<&Children>,
+    mut texts: Query<(&mut Text, &BedOwnerUIMarker)>,
+    beds: Query<Option<&BedOwnedBy>, With<Bed>>,
 ) {
-    for (ui_id, ui_marker) in ui_query.iter() {
-        if let Ok(owned_by) = components_query.get(ui_marker.bed_id)
-            && let Ok(children) = children_query.get(ui_id)
-        {
-            let owner = owned_by.map(|owned_by| owned_by.0);
-            for child in children.iter() {
-                update_text_markers_recursive(
-                    child,
-                    owner,
-                    &mut writer,
-                    &texts_query,
-                    &children_query,
-                );
-            }
-        }
-    }
-}
+    for (mut text, marker) in &mut texts {
+        let Ok(owned_by) = beds.get(marker.bed_id) else {
+            continue;
+        };
 
-fn update_text_markers_recursive(
-    entity: Entity,
-    owner: Option<Entity>,
-    writer: &mut TextUiWriter,
-    texts_query: &Query<(Entity, Option<&BedOwnerUIMarker>), Or<(With<BedOwnerUIMarker>,)>>,
-    children_query: &Query<&Children>,
-) {
-    if let Ok((bed_entity, bed_owner_marker)) = texts_query.get(entity)
-        && bed_owner_marker.is_some()
-    {
-        *writer.text(bed_entity, 0) = bed_owner_text(owner);
-    }
-
-    if let Ok(children) = children_query.get(entity) {
-        for child in children.iter() {
-            update_text_markers_recursive(child, owner, writer, texts_query, children_query);
-        }
+        text.set_if_neq(Text(bed_owner_text(owned_by.map(|owned_by| owned_by.0))));
     }
 }
 

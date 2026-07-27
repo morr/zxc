@@ -27,7 +27,11 @@ impl Plugin for UiDebugPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (update_debug_tasks_queue, update_debug_ui_headline)
+                (
+                    update_debug_tasks_queue
+                        .run_if(resource_changed::<crate::tasks_queue::TasksQueue>),
+                    update_debug_ui_headline,
+                )
                     .chain()
                     .run_if(in_state(AppState::Playing)),
             )

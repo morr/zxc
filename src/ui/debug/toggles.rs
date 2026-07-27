@@ -162,7 +162,7 @@ pub fn update_toggle_buttons(
     movepath: Res<State<DebugMovepathState>>,
     mut buttons: Query<(Entity, &DebugToggleButton, &mut BackgroundColor)>,
     children_query: Query<&Children>,
-    mut writer: TextUiWriter,
+    mut texts: Query<&mut Text>,
 ) {
     for (entity, toggle, mut background) in buttons.iter_mut() {
         let is_active = match toggle {
@@ -171,23 +171,27 @@ pub fn update_toggle_buttons(
             DebugToggleButton::Noise => *noise.get() != DebugNoiseState::Hidden,
             DebugToggleButton::Movepath => *movepath.get() == DebugMovepathState::Visible,
         };
-        *background = BackgroundColor(if is_active {
+        background.set_if_neq(BackgroundColor(if is_active {
             TOGGLE_ACTIVE_COLOR
         } else {
             ui_color(UiOpacity::Heavy)
-        });
+        }));
 
         // the noise toggle cycles through layers, show the current one
         if matches!(toggle, DebugToggleButton::Noise)
             && let Ok(children) = children_query.get(entity)
             && let Some(text_entity) = children.iter().next()
+            && let Ok(mut text) = texts.get_mut(text_entity)
         {
-            *writer.text(text_entity, 0) = match noise.get() {
-                DebugNoiseState::Hidden => "noise".into(),
-                DebugNoiseState::HeightNoise => "noise: height".into(),
-                DebugNoiseState::HumidityNoise => "noise: humidity".into(),
-                DebugNoiseState::PropsNoise => "noise: props".into(),
-            };
+            text.set_if_neq(Text(
+                match noise.get() {
+                    DebugNoiseState::Hidden => "noise",
+                    DebugNoiseState::HeightNoise => "noise: height",
+                    DebugNoiseState::HumidityNoise => "noise: humidity",
+                    DebugNoiseState::PropsNoise => "noise: props",
+                }
+                .into(),
+            ));
         }
     }
 }

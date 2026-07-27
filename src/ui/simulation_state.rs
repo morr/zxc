@@ -79,11 +79,11 @@ fn render_simulation_speed_ui(
 }
 
 fn update_simulation_speed_text(
-    entity: Single<Entity, With<SimulationSpeedTextUIMarker>>,
+    text: Single<&mut Text, With<SimulationSpeedTextUIMarker>>,
     time: Res<Time<Virtual>>,
-    mut writer: TextUiWriter,
 ) {
-    *writer.text(*entity, 0) = format_simulation_speed_text(&time);
+    text.into_inner()
+        .set_if_neq(Text(format_simulation_speed_text(&time)));
 }
 
 fn format_simulation_speed_text(time: &Res<Time<Virtual>>) -> String {
@@ -95,11 +95,11 @@ fn format_simulation_speed_text(time: &Res<Time<Virtual>>) -> String {
 }
 
 fn update_simulation_date_time_text(
-    entity: Single<Entity, With<SimulationDateTimeTextUIMarker>>,
+    text: Single<&mut Text, With<SimulationDateTimeTextUIMarker>>,
     time: Res<Time<Virtual>>,
-    mut writer: TextUiWriter,
 ) {
-    *writer.text(*entity, 0) = format_date_time_text(&time);
+    text.into_inner()
+        .set_if_neq(Text(format_date_time_text(&time)));
 }
 
 fn format_date_time_text(time: &Res<Time<Virtual>>) -> String {

@@ -100,41 +100,43 @@ pub fn spawn_pawns(
 pub fn on_pawn_entity_state_change(
     event: On<EntityStateChangeEvent<PawnState>>,
     children_query: Query<&Children>,
-    // mut state_text_query: Query<(&mut Text, &mut Visibility), With<PawnStateText>>,
-    // mut state_text_query: Query<&mut Text, With<PawnStateText>>,
-    mut text_writer: Text2dWriter,
+    mut state_texts: Query<&mut Text2d, With<PawnStateText>>,
     commandable_query: Query<&Commandable>,
 ) {
     let EntityStateChangeEvent(pawn_entity, ref state) = *event;
-    for text_entity in children_query.iter_descendants(pawn_entity) {
-        // let (mut text, mut visibility) = state_text_query.get_mut(text_entity).unwrap();
-        // let mut text = state_text_query.get_mut(text_entity).unwrap();
 
-        // *visibility = Visibility::Visible;
-
-        *text_writer.text(text_entity, 0) = match state {
-            PawnState::Idle => "Idle".into(),
-            PawnState::Dead => "DEAD".into(),
-            PawnState::ExecutingCommand => {
-                let commandable = commandable_query
-                    .get(pawn_entity)
-                    .expect("on_pawn_entity_state_change: Commandable query failed");
-                if let Some(command_type) = &commandable.executing {
-                    (match command_type {
-                        // CommandType::MoveTo(_) => "",
-                        CommandType::Sleep(_) => "Zzz",
-                        // CommandType::ToRest(_) => "",
-                        // CommandType::UserSelection(_) => "",
-                        CommandType::WorkOn(_) => "Working",
-                        _ => "",
-                    })
-                    .into()
-                } else {
-                    // *visibility = Visibility::Hidden;
-                    String::new()
-                }
+    let label: String = match state {
+        PawnState::Idle => "Idle".into(),
+        PawnState::Dead => "DEAD".into(),
+        PawnState::ExecutingCommand => {
+            let commandable = commandable_query
+                .get(pawn_entity)
+                .expect("on_pawn_entity_state_change: Commandable query failed");
+            if let Some(command_type) = &commandable.executing {
+                (match command_type {
+                    // CommandType::MoveTo(_) => "",
+                    CommandType::Sleep(_) => "Zzz",
+                    // CommandType::ToRest(_) => "",
+                    // CommandType::UserSelection(_) => "",
+                    CommandType::WorkOn(_) => "Working",
+                    _ => "",
+                })
+                .into()
+            } else {
+                String::new()
             }
+        }
+    };
+
+    for text_entity in children_query.iter_descendants(pawn_entity) {
+        let Ok(mut text) = state_texts.get_mut(text_entity) else {
+            continue;
         };
+        // `Text2d` не реализует `PartialEq`, поэтому сравниваем строку руками —
+        // смысл тот же, что у `set_if_neq`: не дёргать текст тем же значением.
+        if text.0 != label {
+            text.0 = label.clone();
+        }
     }
 }
 

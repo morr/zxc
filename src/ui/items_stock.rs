@@ -110,11 +110,11 @@ fn item_node<T: Component>(
 }
 
 fn update_food_stock_text(
-    entity: Single<Entity, With<FoodStockTextUIMarker>>,
-    mut writer: TextUiWriter,
+    text: Single<&mut Text, With<FoodStockTextUIMarker>>,
     food_stock: Res<FoodStock>,
 ) {
-    *writer.text(*entity, 0) = format_item_text(food_stock.amount);
+    text.into_inner()
+        .set_if_neq(Text(format_item_text(food_stock.amount)));
 }
 
 fn format_item_text(amount: u32) -> String {
@@ -122,9 +122,9 @@ fn format_item_text(amount: u32) -> String {
 }
 
 fn update_pawn_stock_text(
-    entity: Single<Entity, With<PawnStockTextUIMarker>>,
-    mut writer: TextUiWriter,
+    text: Single<&mut Text, (With<PawnStockTextUIMarker>, Without<FoodStockTextUIMarker>)>,
     pawns_query: Query<&Pawn>,
 ) {
-    *writer.text(*entity, 0) = format_item_text(pawns_query.iter().count() as u32)
+    text.into_inner()
+        .set_if_neq(Text(format_item_text(pawns_query.iter().count() as u32)));
 }
