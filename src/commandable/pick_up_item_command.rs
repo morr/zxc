@@ -3,6 +3,7 @@ use crate::carryable::FoodStock;
 use crate::commandable::Commandable;
 use crate::interrupt_commandable_commands_queue;
 use crate::map::WorldTranslationHelper;
+use crate::movable::SimPosition;
 use crate::navigation::ArcNavmesh;
 use crate::pawn::Pawn;
 use crate::prelude::*;
@@ -25,7 +26,9 @@ pub struct PickUpItemCommand {
 fn execute_command(
     event: On<PickUpItemCommand>,
     mut commands: Commands,
-    mut commandable_query: Query<(&mut Commandable, &Transform), With<Pawn>>,
+    // `SimPosition`, а не `Transform`: сравнение тайлов пешки и предмета должно
+    // идти по сим-позиции — визуальная на границе тайла отстаёт.
+    mut commandable_query: Query<(&mut Commandable, &SimPosition), With<Pawn>>,
     carryable_query: Query<(&Carryable, &Transform)>,
     arc_navmesh: ResMut<ArcNavmesh>,
     mut food_stock: ResMut<FoodStock>,
@@ -37,7 +40,8 @@ fn execute_command(
 
     // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
     // (настроен на `warn` в `main.rs`).
-    let (mut commandable, commandable_transform) = commandable_query.get_mut(commandable_entity)?;
+    let (mut commandable, commandable_sim_position) =
+        commandable_query.get_mut(commandable_entity)?;
 
     // Предмет исчез — это не выход, а прерывание очереди команд пешки.
     let Ok((carryable, carryable_transform)) = carryable_query.get(carryable_entity) else {
@@ -49,7 +53,7 @@ fn execute_command(
         return Ok(());
     };
 
-    let commandable_grid_tile = commandable_transform.world_pos_to_grid();
+    let commandable_grid_tile = commandable_sim_position.world_pos_to_grid();
     let carryable_grid_tile = carryable_transform.world_pos_to_grid();
 
     if commandable_grid_tile != carryable_grid_tile {

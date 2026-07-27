@@ -392,18 +392,18 @@ cargo clippy -- -D warnings
 
 ### D1. Протухшие и неверные комментарии
 
-- [ ] «the on_add hook of the new tag removes the old one» ×4 (`src/pawn/components.rs:94`, `src/commandable/components.rs:269`, `src/workable/components.rs:97`, `src/structure/farm/components.rs:56`) — хук удалён в 50c2616, сиблингов снимает `Tag::set` одним батчем.
-- [ ] Обоснования снятия гейтов (A3) ссылаются на потерю событий из `OnExit(Loading)` — это ложная посылка: в 0.19 `State<S>` подменяется в `DependentTransitions` **до** `ExitSchedules`, т.е. во время `OnExit(Loading)` уже `in_state(Playing)` == true. Переписать на верное обоснование (учёт мира должен работать в любом состоянии; событие может прийти в любой момент, в т.ч. по BRP): `src/tasks_queue.rs`, `src/carryable/mod.rs`, `src/structure/farm/mod.rs`.
+- [x] «the on_add hook of the new tag removes the old one» ×4 (`src/pawn/components.rs:94`, `src/commandable/components.rs:269`, `src/workable/components.rs:97`, `src/structure/farm/components.rs:56`) — хук удалён в 50c2616, сиблингов снимает `Tag::set` одним батчем.
+- [x] Обоснования снятия гейтов (A3) ссылаются на потерю событий из `OnExit(Loading)` — это ложная посылка: в 0.19 `State<S>` подменяется в `DependentTransitions` **до** `ExitSchedules`, т.е. во время `OnExit(Loading)` уже `in_state(Playing)` == true. Переписать на верное обоснование (учёт мира должен работать в любом состоянии; событие может прийти в любой момент, в т.ч. по BRP): `src/tasks_queue.rs`, `src/carryable/mod.rs`, `src/structure/farm/mod.rs`.
 
 ### D2. Мёртвые UI-маркеры
 
 После B3-рефакторинга spawn-only и никем не читаются:
 
-- [ ] `render_entity_component_node_bundle::<T>()` → без дженерика, вернуть голый `Node`; удалить `PawnComponentUIMarker`, `MovableComponentUIMarker`, `RestableComponentUIMarker`, `FeedableComponentUIMarker`, `CommandableComponentUIMarker`, `FarmComponentUIMarker`, `WorkableComponentUIMarker`, `BedComponentUIMarker`, `CarryableComponentUIMarker`, `StorageComponentUIMarker`, `TileComponentUIMarker`.
-- [ ] `property_text_bundle::<T>` → без дженерика; удалить `TileTextUIMarker`. Корневые `*UIMarker` (несущие entity) оставить — инспектор/BRP.
-- [ ] `UiStoragePlugin` — пустая оболочка с закомментированным телом: удалить плагин и комментарии, `render_storage_ui` оставить.
-- [ ] `DebugNavmeshTile` (`navmesh.rs:27`) и `DebugNoise` (`noise/components.rs:4`) — spawn-only, удалить.
-- [ ] `workable_*_text` в `src/ui/farm.rs` — `pub` без внешних потребителей → приватные; заодно снести закомментированный `bg_color` в `src/ui/mod.rs`.
+- [x] `render_entity_component_node_bundle::<T>()` → без дженерика, вернуть голый `Node`; удалить `PawnComponentUIMarker`, `MovableComponentUIMarker`, `RestableComponentUIMarker`, `FeedableComponentUIMarker`, `CommandableComponentUIMarker`, `FarmComponentUIMarker`, `WorkableComponentUIMarker`, `BedComponentUIMarker`, `CarryableComponentUIMarker`, `StorageComponentUIMarker`, `TileComponentUIMarker`.
+- [x] `property_text_bundle::<T>` → без дженерика; удалить `TileTextUIMarker`. Корневые `*UIMarker` (несущие entity) оставить — инспектор/BRP.
+- [x] `UiStoragePlugin` — пустая оболочка с закомментированным телом: удалить плагин и комментарии, `render_storage_ui` оставить.
+- [x] `DebugNavmeshTile` (`navmesh.rs:27`) и `DebugNoise` (`noise/components.rs:4`) — spawn-only, удалить.
+- [x] `workable_*_text` в `src/ui/farm.rs` — `pub` без внешних потребителей → приватные; заодно снести закомментированный `bg_color` в `src/ui/mod.rs`.
 
 ### D3. Оккупация: windows(2) → первый/последний
 
@@ -413,11 +413,11 @@ cargo clippy -- -D warnings
 
 После C1 `Transform` — производная визуальная позиция (отстаёт до одного фиксированного шага). Решение C1 «читатели остаются на Transform» пересмотрено для мест, где от позиции зависит **тайловая** логика: на границе тайла отставание меняет результат (`pick_up_item` сравнивает тайл пешки с тайлом предмета — ложный interrupt; `move_to` строит путь от тайла, где пешки уже нет).
 
-- [ ] `move_to_command.rs` — стартовый тайл пути.
-- [ ] `pick_up_item_command.rs` — тайл пешки при подборе.
-- [ ] `to_rest_command.rs` — текущий тайл пешки (сон на земле).
-- [ ] `drop_carried_item_command.rs` ×2 — тайл сброса предмета.
-- [ ] UI/AI-читатели чужих позиций (кровати, грядки, склады — статичны) не трогать.
+- [x] `move_to_command.rs` — стартовый тайл пути.
+- [x] `pick_up_item_command.rs` — тайл пешки при подборе.
+- [x] `to_rest_command.rs` — текущий тайл пешки (сон на земле).
+- [x] `drop_carried_item_command.rs` ×2 — тайл сброса предмета.
+- [x] UI/AI-читатели чужих позиций (кровати, грядки, склады — статичны) не трогать.
 
 ### D5. Смерть пешки: выронить переносимое
 
@@ -474,10 +474,10 @@ cargo clippy -- -D warnings
 - [~] C4 Тайлсет stacked-PNG — отменено
 - [~] C5 PanCamera — проверено прототипом, остаёмся на bevy_pancam
 - [x] C6 BRP-смоук-тест
-- [ ] D1 Протухшие комментарии
-- [ ] D2 Мёртвые UI-маркеры
-- [ ] D3 Оккупация первый/последний
-- [ ] D4 SimPosition в сим-логике
+- [x] D1 Протухшие комментарии
+- [x] D2 Мёртвые UI-маркеры
+- [x] D3 Оккупация первый/последний
+- [x] D4 SimPosition в сим-логике
 - [ ] D5 Смерть пешки роняет инвентарь
 - [ ] D6 duration без лока
 - [ ] D7 Синхронизация MapGeneratorConfig
@@ -599,6 +599,9 @@ cargo clippy -- -D warnings
   `overstep_fraction`. Отдельная система `snapshot_previous_sim_positions` перед движением.
   Читатели позиции (AI, команды, UI) оставлены на `Transform`: отставание — максимум один
   фиксированный шаг виртуального времени (при speed 96 px/s это ~1.5 px против тайла в 32 px).
+  *Пересмотрено в D4:* тайловая логика команд (move_to, pick_up_item, to_rest,
+  drop_carried_item) переведена на `SimPosition` — на границе тайла даже 1.5 px меняют
+  результат сравнения тайлов; UI и AI-читатели чужих (статичных) позиций остались на `Transform`.
 - **C5.** Прототип собран и проверен вживую (drag-пан, зум колесом, гейт по egui через
   `PanCamera::enabled`, `bevy_pancam` выкинут из Cargo.toml), затем **откачен**. Три причины:
   1. **Зум линейный** (`zoom_factor -= scroll * zoom_speed`), у pancam — мультипликативный

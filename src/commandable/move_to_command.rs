@@ -5,6 +5,7 @@ use crate::map::WorldTranslationHelper;
 use crate::movable::Movable;
 use crate::movable::MovableReachedDestinationEvent;
 use crate::movable::MovableState;
+use crate::movable::SimPosition;
 use crate::navigation::ArcNavmesh;
 use crate::prelude::*;
 pub struct MoveToCommandPlugin;
@@ -30,7 +31,9 @@ pub struct MoveToCommand {
 fn execute_command(
     event: On<MoveToCommand>,
     mut commands: Commands,
-    mut query: Query<(&Transform, &mut Movable)>,
+    // `SimPosition`, а не `Transform`: тайловая логика читает сим-позицию,
+    // визуальная отстаёт от неё на интерполяцию (до одного фиксированного шага).
+    mut query: Query<(&SimPosition, &mut Movable)>,
     arc_navmesh: Res<ArcNavmesh>,
 ) -> Result {
     let MoveToCommand {
@@ -40,11 +43,11 @@ fn execute_command(
 
     // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
     // (настроен на `warn` в `main.rs`).
-    let (transform, mut movable) = query.get_mut(commandable_entity)?;
+    let (sim_position, mut movable) = query.get_mut(commandable_entity)?;
 
     movable.to_pathfinding_async(
         commandable_entity,
-        transform.translation.truncate().world_pos_to_grid(),
+        sim_position.world_pos_to_grid(),
         grid_tile,
         &arc_navmesh,
         &mut commands,

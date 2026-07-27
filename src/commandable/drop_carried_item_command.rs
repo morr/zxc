@@ -9,6 +9,7 @@ use crate::commandable::Commandable;
 use crate::commandable::ReleaseCommandResourcesEvent;
 use crate::interrupt_commandable_commands_queue;
 use crate::map::WorldTranslationHelper;
+use crate::movable::SimPosition;
 use crate::navigation::ArcNavmesh;
 use crate::pawn::Pawn;
 use crate::prelude::*;
@@ -32,7 +33,8 @@ pub struct DropCarriedItemCommand {
 fn execute_command(
     event: On<DropCarriedItemCommand>,
     mut commands: Commands,
-    mut commandable_query: Query<(&mut Commandable, &Transform), With<Pawn>>,
+    // `SimPosition`, а не `Transform`: тайл сброса предмета — по сим-позиции.
+    mut commandable_query: Query<(&mut Commandable, &SimPosition), With<Pawn>>,
     carryable_query: Query<(&Carryable, Option<&CarriedBy>)>,
     assets_collection: Res<AssetsCollection>,
     meshes_collection: Res<MeshesCollection>,
@@ -46,7 +48,7 @@ fn execute_command(
 
     // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
     // (настроен на `warn` в `main.rs`).
-    let (mut commandable, transform) = commandable_query.get_mut(commandable_entity)?;
+    let (mut commandable, sim_position) = commandable_query.get_mut(commandable_entity)?;
 
     // Предмет исчез — это не выход, а прерывание очереди команд пешки.
     let Ok((carryable, carried_by)) = carryable_query.get(carryable_entity) else {
@@ -62,7 +64,7 @@ fn execute_command(
         carryable_entity,
         carried_by,
         commandable_entity,
-        transform.world_pos_to_grid(),
+        sim_position.world_pos_to_grid(),
         &mut commands,
         &assets_collection,
         &meshes_collection,
@@ -87,7 +89,7 @@ fn execute_command(
 fn on_release_resources(
     event: On<ReleaseCommandResourcesEvent>,
     mut commands: Commands,
-    commandable_query: Query<(&Transform, Option<&Carrying>), With<Pawn>>,
+    commandable_query: Query<(&SimPosition, Option<&Carrying>), With<Pawn>>,
     carryable_query: Query<(&Carryable, Option<&CarriedBy>)>,
     assets_collection: Res<AssetsCollection>,
     meshes_collection: Res<MeshesCollection>,
@@ -101,7 +103,7 @@ fn on_release_resources(
     {
         // Пешка исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
         // (настроен на `warn` в `main.rs`).
-        let (transform, carrying) = commandable_query.get(commandable_entity)?;
+        let (sim_position, carrying) = commandable_query.get(commandable_entity)?;
 
         let Ok((carryable, carried_by)) = carryable_query.get(carryable_entity) else {
             // Пропавший предмет, который никто не несёт, — легальное состояние.
@@ -121,7 +123,7 @@ fn on_release_resources(
             carryable_entity,
             carried_by,
             commandable_entity,
-            transform.world_pos_to_grid(),
+            sim_position.world_pos_to_grid(),
             &mut commands,
             &assets_collection,
             &meshes_collection,

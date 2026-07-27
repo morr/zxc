@@ -3,6 +3,7 @@ use crate::commandable::Commandable;
 use crate::commandable::MoveToCommand;
 use crate::commandable::SleepCommand;
 use crate::map::WorldTranslationHelper;
+use crate::movable::SimPosition;
 use crate::navigation::ArcNavmesh;
 use crate::navigation::find_empty_grid_tile;
 use crate::pawn::Pawn;
@@ -30,7 +31,8 @@ fn execute_command(
     event: On<ToRestCommand>,
     mut commands: Commands,
     bed_query: Query<(Entity, &Transform, Has<BedOwnedBy>), With<Bed>>,
-    mut commandable_query: Query<(&mut Commandable, &Transform, Option<&OwnedBed>)>,
+    // `SimPosition`, а не `Transform`: тайл для сна на земле — по сим-позиции.
+    mut commandable_query: Query<(&mut Commandable, &SimPosition, Option<&OwnedBed>)>,
     available_beds: Res<AvailableBeds>,
     arc_navmesh: Res<ArcNavmesh>,
 ) -> Result {
@@ -38,7 +40,7 @@ fn execute_command(
 
     // Сущность исчезла — выходим; ошибка уезжает в `FallbackErrorHandler`
     // (настроен на `warn` в `main.rs`).
-    let (mut commandable, pawn_transform, owned_bed) =
+    let (mut commandable, pawn_sim_position, owned_bed) =
         commandable_query.get_mut(commandable_entity)?;
 
     commandable.complete_executing(commandable_entity, &mut commands);
@@ -72,7 +74,7 @@ fn execute_command(
         )
     } else {
         // Check if the current pawn location is empty
-        let current_tile = pawn_transform.translation.truncate().world_pos_to_grid();
+        let current_tile = pawn_sim_position.world_pos_to_grid();
 
         if arc_navmesh
             .read()
@@ -81,7 +83,7 @@ fn execute_command(
             // go to random nearest empty place
             (
                 find_empty_grid_tile(
-                    pawn_transform.translation.truncate(),
+                    pawn_sim_position.0,
                     &arc_navmesh.read(),
                     &mut rand::rng(),
                     0,
