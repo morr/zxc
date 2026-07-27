@@ -12,7 +12,7 @@ impl Plugin for DebugNoisePlugin {
         // Один и тот же спавнер на три «видимых» варианта: в `OnEnter(X)` ресурс
         // `State<DebugNoiseState>` уже равен X (см. `internal_apply_state_transition`),
         // поэтому системе достаточно прочитать текущее состояние.
-        app.insert_state(DebugNoiseState::Hidden)
+        app.add_sub_state::<DebugNoiseState>()
             .add_observer(on_rebuild_map_complete)
             .add_systems(
                 OnEnter(DebugNoiseState::HeightNoise),
@@ -31,14 +31,17 @@ impl Plugin for DebugNoisePlugin {
                 insert_unsynced_noise_texture.after(generate_map),
             );
 
+        // В отличие от grid/navmesh начальное значение не уезжает в `Default`:
+        // `DebugNoiseState` — тип из конфига, и `Default`, читающий `config()`,
+        // замкнул бы конфиг на самого себя. Поэтому дефолт остаётся `Hidden`,
+        // а конфиг применяется при входе в `Playing`.
         let init_noise_state = config().debug.noise_state.clone();
         if init_noise_state != DebugNoiseState::Hidden {
             app.add_systems(
-                OnExit(AppState::Loading),
-                (move |mut next_state: ResMut<NextState<DebugNoiseState>>| {
+                OnEnter(AppState::Playing),
+                move |mut next_state: ResMut<NextState<DebugNoiseState>>| {
                     next_state.set(init_noise_state.clone());
-                })
-                .after(generate_map), // .after(initialize_noise_texture),
+                },
             );
         }
     }

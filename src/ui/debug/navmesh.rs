@@ -1,13 +1,26 @@
 use crate::assets::AssetsCollection;
 use crate::map::GridTranslationHelper;
-use crate::map::generate_map;
 use crate::navigation::ArcNavmesh;
 use crate::prelude::*;
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Default, States)]
+/// Sub-state от `Playing`; начальное значение — из конфига, поэтому
+/// инициализирующая система в `OnExit(Loading)` больше не нужна: при входе в
+/// `Playing` состояние создаётся уже в нужном значении и `OnEnter(Visible)`
+/// срабатывает сам.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, SubStates)]
+#[source(AppState = AppState::Playing)]
 pub enum DebugNavmeshState {
-    #[default]
     Hidden,
     Visible,
+}
+
+impl Default for DebugNavmeshState {
+    fn default() -> Self {
+        if config().debug.is_navmesh {
+            Self::Visible
+        } else {
+            Self::Hidden
+        }
+    }
 }
 
 #[derive(Component)]
@@ -19,18 +32,8 @@ impl Plugin for DebugNavmeshPlugin {
         // Спавн — на `OnEnter(Visible)`, despawn — на `DespawnOnExit` ниже: обе
         // стороны живут в `StateTransition`, поэтому старый и новый слой не могут
         // сосуществовать кадр. Тумблерам достаточно `NextState::set(..)`.
-        app.insert_state(DebugNavmeshState::Hidden)
+        app.add_sub_state::<DebugNavmeshState>()
             .add_systems(OnEnter(DebugNavmeshState::Visible), spawn_navmesh_tiles);
-
-        if config().debug.is_navmesh {
-            app.add_systems(
-                OnExit(AppState::Loading),
-                (|mut next_state: ResMut<NextState<DebugNavmeshState>>| {
-                    next_state.set(DebugNavmeshState::Visible);
-                })
-                .after(generate_map),
-            );
-        }
     }
 }
 

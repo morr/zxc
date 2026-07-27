@@ -1,25 +1,32 @@
 use crate::map::grid_tile_edge_to_world;
 use crate::prelude::*;
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Default, States)]
+/// Sub-state от `Playing`: вне игры слоя не существует, а начальное значение
+/// берётся из конфига — отдельная система-инициализатор больше не нужна.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, SubStates)]
+#[source(AppState = AppState::Playing)]
 pub enum DebugGridState {
-    #[default]
     Hidden,
     Visible,
+}
+
+impl Default for DebugGridState {
+    fn default() -> Self {
+        if config().debug.is_grid {
+            Self::Visible
+        } else {
+            Self::Hidden
+        }
+    }
 }
 
 pub struct DebugGridPlugin;
 impl Plugin for DebugGridPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_state(if config().debug.is_grid {
-            DebugGridState::Visible
-        } else {
-            DebugGridState::Hidden
-        })
-        .add_systems(
+        // `in_state(AppState::Playing)` больше не нужен: вне `Playing`
+        // sub-state не существует, и `in_state` на нём даёт false.
+        app.add_sub_state::<DebugGridState>().add_systems(
             Update,
-            render_grid
-                .run_if(in_state(AppState::Playing))
-                .run_if(in_state(DebugGridState::Visible)),
+            render_grid.run_if(in_state(DebugGridState::Visible)),
         );
     }
 }

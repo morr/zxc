@@ -256,12 +256,13 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] Перевести четыре состояния на `SubStates`; init-замыкания из `OnExit(Loading)` заменить дефолтом, читающим `config().debug.*`.
-- [ ] Делать после B1: `OnEnter`-системы sub-state сработают при его создании (вход в Playing) — «навмеш включён с конфига» получается бесплатно.
+- [x] Перевести четыре состояния на `SubStates`; init-замыкания из `OnExit(Loading)` заменить дефолтом, читающим `config().debug.*`. _(grid и navmesh — через `impl Default`; noise — через `OnEnter(Playing)`, см. «Решения»)_
+- [x] Делать после B1: `OnEnter`-системы sub-state сработают при его создании (вход в Playing) — «навмеш включён с конфига» получается бесплатно.
+- [x] Заодно: из run condition'ов слоёв убран лишний `in_state(AppState::Playing)` — вне `Playing` sub-state не существует, и `in_state` по нему даёт false.
 
 **Критерии:**
 
-- [ ] Тумблеры работают; включённый в конфиге навмеш появляется при входе в Playing; вне Playing debug-состояний не существует.
+- [x] Тумблеры работают; включённый в конфиге навмеш появляется при входе в Playing; вне Playing debug-состояний не существует. _(смоук с `is_grid/is_navmesh: true`, `noise_state: HeightNoise`: на старте 250 404 `Mesh2d` (слой навмеша построен без init-системы), все четыре кнопки подсвечены активными, подпись «noise: height»; цикл noise кнопкой height→humidity→props→hidden, навмеш off→on возвращает 250 403 `Mesh2d`; 0 паник)_
 
 **Риски:** низкая срочность — текущий код работает; чистая идиоматика.
 
@@ -390,7 +391,7 @@ cargo clippy -- -D warnings
 - [x] B2 State-теги Commandable (+ починка `exclusive_state_tags!`)
 - [x] B3 UI-текст: маркеры/Text/change detection
 - [x] B4 Hover/pressed на кнопках
-- [ ] B5 SubStates
+- [x] B5 SubStates
 - [ ] C1 Движение в FixedUpdate
 - [ ] C2 Атлас деревьев
 - [ ] C3 Diagnostics API
@@ -491,3 +492,12 @@ cargo clippy -- -D warnings
   делал подсветку мёртвой — в run condition добавлены `any_match_filter::<(Or<(Changed<Hovered>,
   Added<Pressed>)>, With<DebugToggleButton>)>` и `any_component_removed::<Pressed>`
   (удаление компонента `Changed` не ловит).
+- **B5.** Начальное значение sub-state берётся из его `Default` (так работает
+  `should_exist` у derive), поэтому у `DebugGridState`/`DebugNavmeshState` появился
+  ручной `impl Default`, читающий `config().debug.*` — init-системы в `OnExit(Loading)`
+  удалены. Исключение — `DebugNoiseState`: это тип **из конфига**, и `Default`, читающий
+  `config()`, замкнул бы конфиг на себя (плюс сломался бы, если кто-то добавит к полю
+  `#[serde(default)]`). Для него дефолт остался `Hidden`, а значение из конфига ставится
+  системой на `OnEnter(AppState::Playing)`. Порядок безопасен: карта строится в
+  `OnExit(Loading)`, то есть до создания sub-state, поэтому `spawn_navmesh_tiles`
+  видит уже заполненный навмеш (проверено: 250 000 тайлов слоя на старте).

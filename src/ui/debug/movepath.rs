@@ -1,7 +1,9 @@
 use crate::map::GridTranslationHelper;
 use crate::movable::Movable;
 use crate::prelude::*;
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Default, States)]
+/// Sub-state от `Playing`; в конфиге флага нет, слой включён по умолчанию.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Default, SubStates)]
+#[source(AppState = AppState::Playing)]
 pub enum DebugMovepathState {
     Hidden,
     #[default]
@@ -11,11 +13,9 @@ pub enum DebugMovepathState {
 pub struct DebugMovepathPlugin;
 impl Plugin for DebugMovepathPlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<DebugMovepathState>().add_systems(
+        app.add_sub_state::<DebugMovepathState>().add_systems(
             Update,
-            render_movepath
-                .run_if(in_state(AppState::Playing))
-                .run_if(in_state(DebugMovepathState::Visible)),
+            render_movepath.run_if(in_state(DebugMovepathState::Visible)),
         );
     }
 }

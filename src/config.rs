@@ -1,3 +1,4 @@
+use crate::state::AppState;
 use arc_swap::ArcSwapOption;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -89,7 +90,12 @@ pub struct AppConfig {
     pub resolution: (u32, u32),
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Default, States, Reflect, Deserialize, Serialize)]
+/// Заодно sub-state от `AppState::Playing` (см. `DebugNoisePlugin`): вне игры
+/// слоёв шума не существует.
+#[derive(
+    Debug, Clone, Eq, PartialEq, Hash, Default, SubStates, Reflect, Deserialize, Serialize,
+)]
+#[source(AppState = AppState::Playing)]
 pub enum DebugNoiseState {
     #[default]
     Hidden,
