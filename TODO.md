@@ -39,7 +39,7 @@ cargo clippy -- -D warnings
 - B4. Hover/pressed-подсветка на debug-кнопках
 - B5. Debug-состояния → `SubStates` от `AppState::Playing`
 
-**Фаза C — крупное / опциональное:**
+**Фаза C — крупное / опциональное:** (C2 и C4 отменены — см. пункты)
 - C1. Движение в `FixedUpdate` + интерполяция `Transform` (туннелинг occupancy при высоком time_scale) — L
 - C2. Атлас для 24 текстур деревьев (батчинг) — M
 - C3. Diagnostics API вместо `AsyncQueueCounter`; `EntityCountDiagnosticsPlugin` — M
@@ -289,7 +289,11 @@ cargo clippy -- -D warnings
 
 **Риски:** самый инвазивный пункт — затрагивает movable, navigation-occupancy и события достижения цели. Делать отдельным экспериментом со сравнением до/после, как TilemapChunk в прошлом цикле.
 
-### C2. Атлас для текстур деревьев
+### C2. Атлас для текстур деревьев — ОТМЕНЕНО
+
+**Решение пользователя (27.07.2026): не делать.** Ниже — исходная постановка, для истории.
+
+#### (архив)
 
 **Проблема:** 24 отдельных поля `Handle<Image>` (`src/assets.rs:97-154`), массив хэндлов собирается вручную (`src/map/systems.rs:118-143`); каждая уникальная текстура — отдельный bind group, батчинг спрайтов деревьев рвётся.
 
@@ -321,7 +325,11 @@ cargo clippy -- -D warnings
 
 - [ ] В debug-панели видны in-flight/duration/entity count; `AsyncQueueCounter` удалён; смоук — pathfinding работает.
 
-### C4. Тайлсет одним stacked-PNG через `ImageArrayLayout`
+### C4. Тайлсет одним stacked-PNG через `ImageArrayLayout` — ОТМЕНЕНО
+
+**Решение пользователя (27.07.2026): не делать.** Ниже — исходная постановка, для истории.
+
+#### (архив)
 
 **Проблема:** `src/map/tileset.rs:21-116` — 9 отдельных PNG, ручная нормализация смешанных форматов (8-бит sRGB / 16-бит linear, включая ручное linear→sRGB) и побайтовая сборка array texture (~95 строк), плюс ordering-зависимость `OnExit(Loading)` в `src/map/mod.rs:17-19`.
 
@@ -393,9 +401,9 @@ cargo clippy -- -D warnings
 - [x] B4 Hover/pressed на кнопках
 - [x] B5 SubStates
 - [ ] C1 Движение в FixedUpdate
-- [ ] C2 Атлас деревьев
+- [~] C2 Атлас деревьев — отменено
 - [ ] C3 Diagnostics API
-- [ ] C4 Тайлсет stacked-PNG
+- [~] C4 Тайлсет stacked-PNG — отменено
 - [ ] C5 PanCamera (опционально)
 - [ ] C6 BRP-смоук-тест (опционально)
 
