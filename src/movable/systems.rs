@@ -56,10 +56,14 @@ pub fn move_moving_entities(
             continue;
         }
 
-        for tiles in crossed_tiles.windows(2) {
-            if maybe_pawn.is_some() {
-                occupant_changes.push((entity, tiles[0], tiles[1]));
-            }
+        // Нетто-эффект серии пересечений — «ушёл с первого тайла, встал на
+        // последний»: промежуточные состояния применялись бы и снимались внутри
+        // одного write-лока, не видимые никому. Слушателям промежуточные тайлы
+        // несёт `OccupationChangeEvent`.
+        if maybe_pawn.is_some() {
+            let first_tile = crossed_tiles[0];
+            let last_tile = *crossed_tiles.last().expect("crossed_tiles is non-empty");
+            occupant_changes.push((entity, first_tile, last_tile));
         }
         commands.trigger(OccupationChangeEvent(crossed_tiles));
     }
