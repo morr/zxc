@@ -11,12 +11,6 @@ use crate::ui::render_node_bundle;
 #[derive(Component, Default)]
 pub struct TileUIMarker {}
 
-#[derive(Component, Default)]
-pub struct TileComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct TileTextUIMarker {}
-
 pub fn render_tile_ui(
     container_ui_commands: &mut EntityCommands,
     tile: &Tile,
@@ -28,26 +22,20 @@ pub fn render_tile_ui(
         parent.spawn((
             render_node_bundle::<TileUIMarker>(opacity),
             children![(
-                render_entity_component_node_bundle::<TileComponentUIMarker>(),
+                render_entity_component_node_bundle(),
                 children![
                     headline_text_bundle(format!("Tile {:?}", grid_tile), font_assets,),
-                    property_text_bundle::<TileTextUIMarker>(
-                        format!("{:?}", grid_tile),
-                        font_assets,
-                    ),
-                    property_text_bundle::<TileTextUIMarker>(
-                        format!("{:?}", tile.kind),
-                        font_assets,
-                    ),
-                    property_text_bundle::<TileTextUIMarker>(
+                    property_text_bundle(format!("{:?}", grid_tile), font_assets,),
+                    property_text_bundle(format!("{:?}", tile.kind), font_assets,),
+                    property_text_bundle(
                         format!("height noise: {:.4}", tile.height_noise),
                         font_assets,
                     ),
-                    property_text_bundle::<TileTextUIMarker>(
+                    property_text_bundle(
                         format!("humidity noise: {:.4}", tile.humidity_noise),
                         font_assets,
                     ),
-                    property_text_bundle::<TileTextUIMarker>(
+                    property_text_bundle(
                         format!("props noise: {:.4}", tile.props_noise),
                         font_assets,
                     ),

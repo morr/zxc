@@ -32,7 +32,6 @@ impl Plugin for UiPlugin {
             UiFarmPlugin,
             UiBedPlugin,
             UiCarryablePlugin,
-            UiStoragePlugin,
             UiHoveredPlugin,
             UiUserSelectedPlugin,
             UiDebugPlugin,
@@ -59,10 +58,6 @@ pub fn ui_color(opacity: UiOpacity) -> Color {
     });
     color
 }
-
-// pub fn bg_color(opacity: UiOpacity) -> BackgroundColor {
-//     ui_color(opacity).into()
-// }
 
 fn render_entity_node_bundle<T: TargetEntityUiMarker>(
     target_id: Entity,
@@ -108,15 +103,12 @@ fn render_node_bundle<T: Default>(opacity: UiOpacity) -> (Node, BackgroundColor,
     )
 }
 
-fn render_entity_component_node_bundle<T: Default>() -> (Node, T) {
-    (
-        Node {
-            display: Display::Flex,
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-        T::default(),
-    )
+fn render_entity_component_node_bundle() -> Node {
+    Node {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        ..default()
+    }
 }
 
 fn headline_text_bundle(
@@ -134,10 +126,10 @@ fn headline_text_bundle(
     )
 }
 
-fn property_text_bundle<T: Default>(
+fn property_text_bundle(
     text: String,
     font_assets: &Res<FontAssets>,
-) -> (Text, TextFont, TextColor, T) {
+) -> (Text, TextFont, TextColor) {
     (
         Text(text),
         TextFont {
@@ -146,7 +138,6 @@ fn property_text_bundle<T: Default>(
             ..default()
         },
         TextColor(Color::WHITE),
-        T::default(),
     )
 }
 

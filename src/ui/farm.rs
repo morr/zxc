@@ -26,12 +26,6 @@ impl TargetEntityUiMarker for FarmUIMarker {
     }
 }
 
-#[derive(Component, Default)]
-pub struct FarmComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct WorkableComponentUIMarker {}
-
 /// Какое поле грядки показывает текстовая нода.
 #[derive(Clone, Copy)]
 pub enum FarmTextField {
@@ -80,7 +74,7 @@ pub fn render_farm_ui(
             render_entity_node_bundle::<FarmUIMarker>(farm_id, opacity),
             children![
                 (
-                    render_entity_component_node_bundle::<FarmComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle(format!("Farm {:?}", farm_id), font_assets,),
                         text(FarmTextField::FarmState, farm_state_text(farm)),
@@ -89,7 +83,7 @@ pub fn render_farm_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bundle::<WorkableComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle("Workable".into(), font_assets),
                         text(FarmTextField::WorkableState, workable_state_text(workable)),
@@ -156,15 +150,15 @@ fn farm_yield_text(farm: &Farm) -> String {
     format!("yield: {}", farm.yield_amount())
 }
 
-pub fn workable_state_text(workable: &Workable) -> String {
+fn workable_state_text(workable: &Workable) -> String {
     format!("state: {:?}", workable.state)
 }
-pub fn workable_work_kind_text(workable: &Workable) -> String {
+fn workable_work_kind_text(workable: &Workable) -> String {
     format!("work_kind: {:?}", workable.work_kind)
 }
-pub fn workable_amount_done_text(workable: &Workable) -> String {
+fn workable_amount_done_text(workable: &Workable) -> String {
     format!("amount_done: {:.2}", workable.amount_done)
 }
-pub fn workable_amount_total_text(workable: &Workable) -> String {
+fn workable_amount_total_text(workable: &Workable) -> String {
     format!("amount_total: {:.2}", workable.amount_total)
 }

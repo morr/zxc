@@ -2,7 +2,6 @@ use crate::config::DebugNoiseState;
 use crate::map::RebuildMapCompleteEvent;
 use crate::map::TileGrid;
 use crate::prelude::*;
-use crate::ui::DebugNoise;
 use crate::ui::NoiseType;
 use crate::ui::NoiseVisual;
 use crate::ui::NoiseVisuals;
@@ -135,7 +134,6 @@ pub fn sync_noise_texture(
 
 fn spawn_noise_mesh(commands: &mut Commands, noise_visual: &NoiseVisual, state: DebugNoiseState) {
     commands.spawn((
-        DebugNoise,
         DespawnOnExit(state),
         Mesh2d(noise_visual.mesh_handle.clone()),
         MeshMaterial2d(noise_visual.material_handle.clone()),

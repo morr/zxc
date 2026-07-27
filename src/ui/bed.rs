@@ -22,9 +22,6 @@ impl TargetEntityUiMarker for BedUIMarker {
     }
 }
 
-#[derive(Component, Default)]
-pub struct BedComponentUIMarker {}
-
 /// Маркер текстовой ноды со ссылкой на кровать. Поле у кровати одно, но схема
 /// та же, что у остальных панелей: плоский запрос вместо обхода `Children`.
 #[derive(Component)]
@@ -54,7 +51,7 @@ pub fn render_bed_ui(
         parent.spawn((
             render_entity_node_bundle::<BedUIMarker>(bed_id, opacity),
             children![(
-                render_entity_component_node_bundle::<BedComponentUIMarker>(),
+                render_entity_component_node_bundle(),
                 children![
                     headline_text_bundle(format!("Bed {:?}", bed_id), font_assets,),
                     marked_property_text_bundle(

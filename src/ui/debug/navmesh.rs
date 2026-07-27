@@ -24,8 +24,6 @@ impl Default for DebugNavmeshState {
 }
 
 #[derive(Component)]
-pub struct DebugNavmeshTile;
-
 pub struct DebugNavmeshPlugin;
 impl Plugin for DebugNavmeshPlugin {
     fn build(&self, app: &mut App) {
@@ -51,7 +49,6 @@ fn spawn_navmesh_tiles(
         .navtiles
         .for_each_tile_mut(|navtile, tile_pos| {
             commands.spawn((
-                DebugNavmeshTile,
                 DespawnOnExit(DebugNavmeshState::Visible),
                 Mesh2d(mesh_handle.clone()),
                 MeshMaterial2d(if navtile.is_passable() {

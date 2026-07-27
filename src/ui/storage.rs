@@ -20,23 +20,6 @@ impl TargetEntityUiMarker for StorageUIMarker {
     }
 }
 
-#[derive(Component, Default)]
-pub struct StorageComponentUIMarker {}
-
-// #[derive(Component, Default)]
-// pub struct StorageOwnerUIMarker {}
-
-pub struct UiStoragePlugin;
-
-impl Plugin for UiStoragePlugin {
-    fn build(&self, _app: &mut App) {
-        // app.add_systems(
-        //     FixedUpdate,
-        //     update_storage_ui.run_if(in_state(AppState::Playing)),
-        // );
-    }
-}
-
 pub fn render_storage_ui(
     storage_id: Entity,
     container_ui_commands: &mut EntityCommands,
@@ -48,7 +31,7 @@ pub fn render_storage_ui(
         parent.spawn((
             render_entity_node_bundle::<StorageUIMarker>(storage_id, opacity),
             children![(
-                render_entity_component_node_bundle::<StorageComponentUIMarker>(),
+                render_entity_component_node_bundle(),
                 children![headline_text_bundle(
                     format!("Storage {:?}", storage_id),
                     font_assets,

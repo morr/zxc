@@ -1,8 +1,5 @@
 use crate::prelude::*;
 
-#[derive(Component)]
-pub struct DebugNoise;
-
 pub enum NoiseType {
     Height,
     Humidity,

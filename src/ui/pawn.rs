@@ -30,21 +30,6 @@ impl TargetEntityUiMarker for PawnUIMarker {
     }
 }
 
-#[derive(Component, Default)]
-pub struct PawnComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct MovableComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct RestableComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct FeedableComponentUIMarker {}
-
-#[derive(Component, Default)]
-pub struct CommandableComponentUIMarker {}
-
 /// Какое поле пешки показывает текстовая нода.
 #[derive(Clone, Copy)]
 pub enum PawnTextField {
@@ -151,7 +136,7 @@ pub fn render_pawn_ui(
             render_entity_node_bundle::<PawnUIMarker>(pawn_id, opacity),
             children![
                 (
-                    render_entity_component_node_bundle::<PawnComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle(format!("Pawn {:?}", pawn_id), font_assets,),
                         text(PawnTextField::PawnState, pawn_state_text(pawn)),
@@ -162,7 +147,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bundle::<MovableComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle("Movable".into(), font_assets),
                         text(PawnTextField::MovableState, movable_state_text(movable)),
@@ -171,7 +156,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bundle::<RestableComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle("Restable".into(), font_assets),
                         text(PawnTextField::RestableState, restable_state_text(restable)),
@@ -182,7 +167,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bundle::<FeedableComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle("Feedable".into(), font_assets),
                         text(
@@ -192,7 +177,7 @@ pub fn render_pawn_ui(
                     ],
                 ),
                 (
-                    render_entity_component_node_bundle::<CommandableComponentUIMarker>(),
+                    render_entity_component_node_bundle(),
                     children![
                         headline_text_bundle("Commandable".into(), font_assets),
                         text(

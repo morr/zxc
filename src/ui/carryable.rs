@@ -21,9 +21,6 @@ impl TargetEntityUiMarker for CarryableUIMarker {
     }
 }
 
-#[derive(Component, Default)]
-pub struct CarryableComponentUIMarker {}
-
 /// Какое поле предмета показывает текстовая нода.
 #[derive(Clone, Copy)]
 pub enum CarryableTextField {
@@ -71,7 +68,7 @@ pub fn render_carryable_ui(
         parent.spawn((
             render_entity_node_bundle::<CarryableUIMarker>(carryable_id, opacity),
             children![(
-                render_entity_component_node_bundle::<CarryableComponentUIMarker>(),
+                render_entity_component_node_bundle(),
                 children![
                     headline_text_bundle(format!("Carryable {:?}", carryable_id), font_assets,),
                     text(CarryableTextField::Kind, carryable_kind_text(carryable)),
