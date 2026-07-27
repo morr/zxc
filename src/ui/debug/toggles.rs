@@ -3,7 +3,6 @@ use bevy::ui_widgets::{Activate, Button};
 
 use crate::assets::FontAssets;
 use crate::config::DebugNoiseState;
-use crate::events::StateChangeEvent;
 use crate::prelude::*;
 use crate::ui::DebugGridState;
 use crate::ui::DebugMovepathState;
@@ -76,15 +75,12 @@ pub fn render_debug_toggles(
         "navmesh",
         DebugToggleButton::Navmesh,
         |_activate: On<Activate>,
-         mut commands: Commands,
          mut next: ResMut<NextState<DebugNavmeshState>>,
          state: Res<State<DebugNavmeshState>>| {
-            let new_state = match state.get() {
+            next.set(match state.get() {
                 DebugNavmeshState::Visible => DebugNavmeshState::Hidden,
                 DebugNavmeshState::Hidden => DebugNavmeshState::Visible,
-            };
-            next.set(new_state.clone());
-            commands.trigger(log_event!(StateChangeEvent(new_state)));
+            });
         },
     );
     spawn_toggle(
@@ -94,17 +90,14 @@ pub fn render_debug_toggles(
         "noise",
         DebugToggleButton::Noise,
         |_activate: On<Activate>,
-         mut commands: Commands,
          mut next: ResMut<NextState<DebugNoiseState>>,
          state: Res<State<DebugNoiseState>>| {
-            let new_state = match state.get() {
+            next.set(match state.get() {
                 DebugNoiseState::Hidden => DebugNoiseState::HeightNoise,
                 DebugNoiseState::HeightNoise => DebugNoiseState::HumidityNoise,
                 DebugNoiseState::HumidityNoise => DebugNoiseState::PropsNoise,
                 DebugNoiseState::PropsNoise => DebugNoiseState::Hidden,
-            };
-            next.set(new_state.clone());
-            commands.trigger(log_event!(StateChangeEvent(new_state)));
+            });
         },
     );
     spawn_toggle(

@@ -1,5 +1,4 @@
 use crate::config::DebugNoiseState;
-use crate::events::StateChangeEvent;
 use crate::map::RebuildMapCompleteEvent;
 use crate::map::TileGrid;
 use crate::prelude::*;
@@ -59,17 +58,20 @@ pub fn insert_unsynced_noise_texture(
     });
 }
 
-pub fn on_debug_noise_state_change(
-    event: On<StateChangeEvent<DebugNoiseState>>,
+/// Регистрируется на `OnEnter` каждого видимого варианта `DebugNoiseState`.
+pub fn spawn_current_noise_visual(
     mut commands: Commands,
+    state: Res<State<DebugNoiseState>>,
     mut noise_visuals: ResMut<NoiseVisuals>,
     // for sync_noise_texture
     tile_grid: Res<TileGrid>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) -> Result {
+    let state = state.get().clone();
+
     // the previous state's mesh is despawned by its DespawnOnExit
-    let noise_visual = match event.0 {
+    let noise_visual = match state {
         DebugNoiseState::HeightNoise => &mut noise_visuals.height_noise,
         DebugNoiseState::HumidityNoise => &mut noise_visuals.humidity_noise,
         DebugNoiseState::PropsNoise => &mut noise_visuals.props_noise,
@@ -80,7 +82,7 @@ pub fn on_debug_noise_state_change(
         sync_noise_texture(noise_visual, &tile_grid, &mut images, &mut materials)?;
     }
 
-    spawn_noise_mesh(&mut commands, noise_visual, event.0.clone());
+    spawn_noise_mesh(&mut commands, noise_visual, state);
     Ok(())
 }
 

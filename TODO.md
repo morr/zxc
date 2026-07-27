@@ -181,14 +181,14 @@ cargo clippy -- -D warnings
 
 **Что сделать:**
 
-- [ ] Тела наблюдателей `StateChangeEvent` перенести в `add_systems(OnEnter(DebugNavmeshState::Visible), ..)` (и аналоги для noise-слоёв).
-- [ ] Убрать `commands.trigger(StateChangeEvent(..))` со всех тумблер-сайтов.
-- [ ] `StateChangeEvent<T>` в `src/events.rs` после этого, вероятно, мёртв — удалить.
-- [ ] Бонус: уходит однокадровое сосуществование старого/нового noise-меша, задокументированное в 2.1 старого ТЗ (спавн был в наблюдателе, despawn — в `StateTransition`; теперь обе стороны в `StateTransition`).
+- [x] Тела наблюдателей `StateChangeEvent` перенести в `add_systems(OnEnter(DebugNavmeshState::Visible), ..)` (и аналоги для noise-слоёв). _(navmesh → `spawn_navmesh_tiles`; noise → `spawn_current_noise_visual`, одна система на три `OnEnter` видимых вариантов, состояние читается из `Res<State<_>>`)_
+- [x] Убрать `commands.trigger(StateChangeEvent(..))` со всех тумблер-сайтов. _(toggles.rs ×2, info.rs ×2, init-замыкания navmesh/noise)_
+- [x] `StateChangeEvent<T>` в `src/events.rs` после этого, вероятно, мёртв — удалить.
+- [x] Бонус: уходит однокадровое сосуществование старого/нового noise-меша, задокументированное в 2.1 старого ТЗ (спавн был в наблюдателе, despawn — в `StateTransition`; теперь обе стороны в `StateTransition`).
 
 **Критерии:**
 
-- [ ] Тумблеры n/p работают, слои появляются/исчезают — ручная проверка в игре (клавиатурные пути headless-смоуком не покрываются); `grep -rn 'StateChangeEvent' src/` — 0.
+- [x] Тумблеры n/p работают, слои появляются/исчезают; `grep -rn 'StateChangeEvent' src/` — 0. _(проверено через BRP `world.trigger_event` `bevy_ui_widgets::Activate` по кнопкам тумблеров — это тот же путь, что и клавиши: навмеш off → `Mesh2d` 250404→404, on → 250404; цикл noise Height→Humidity→Props держит один меш, →Hidden теряет его (250403), →Height возвращает; 0 паник)_
 
 **Риски:** порядок внутри `StateTransition` — `OnExit` старого до `OnEnter` нового; для спавна/despawn слоёв это корректно.
 
@@ -384,7 +384,7 @@ cargo clippy -- -D warnings
 - [x] A5 Паника в ai.rs
 - [x] A6 `viewport_to_world_2d`
 - [x] A7 `close_on_esc` run condition (Esc — за ручной проверкой)
-- [ ] B1 `StateChangeEvent` → OnEnter/OnExit
+- [x] B1 `StateChangeEvent` → OnEnter/OnExit
 - [ ] B2 State-теги Commandable
 - [ ] B3 UI-текст: маркеры/Text/change detection
 - [ ] B4 Hover/pressed на кнопках
@@ -446,3 +446,11 @@ cargo clippy -- -D warnings
   закрывает). Дамп пешек/грядок нетронут — но теперь два тяжёлых запроса выполняются
   не каждый кадр, а раз на нажатие. Смоук делался при параллельной правке репозитория
   пользователем, поэтому проверка выхода по Esc — ручная.
+- **B1.** Init-замыкания в `OnExit(Loading)` оставлены (только `NextState::set`, без триггера):
+  `insert_state(Visible)` не годится — `OnEnter` сработал бы на старте, когда `ArcNavmesh`
+  и `TileGrid` ещё не существуют. Отложенный `set` переносит `OnEnter` на следующий
+  `StateTransition`, когда карта уже построена. Для noise хватило одной системы на три
+  `OnEnter`: `internal_apply_state_transition` подменяет `State<S>` **до** запуска
+  `OnExit`/`OnEnter`, так что в `OnEnter(X)` ресурс уже равен X.
+  Приём для смоука: `world.trigger_event` с `bevy_ui_widgets::Activate` и entity кнопки
+  дёргает наблюдатель тумблера напрямую — не нужен ни фокус окна, ни синтетический ввод.

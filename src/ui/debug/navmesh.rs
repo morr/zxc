@@ -1,5 +1,4 @@
 use crate::assets::AssetsCollection;
-use crate::events::StateChangeEvent;
 use crate::map::GridTranslationHelper;
 use crate::map::generate_map;
 use crate::navigation::ArcNavmesh;
@@ -17,15 +16,17 @@ pub struct DebugNavmeshTile;
 pub struct DebugNavmeshPlugin;
 impl Plugin for DebugNavmeshPlugin {
     fn build(&self, app: &mut App) {
+        // Спавн — на `OnEnter(Visible)`, despawn — на `DespawnOnExit` ниже: обе
+        // стороны живут в `StateTransition`, поэтому старый и новый слой не могут
+        // сосуществовать кадр. Тумблерам достаточно `NextState::set(..)`.
         app.insert_state(DebugNavmeshState::Hidden)
-            .add_observer(on_debug_navmesh_state_change);
+            .add_systems(OnEnter(DebugNavmeshState::Visible), spawn_navmesh_tiles);
 
         if config().debug.is_navmesh {
             app.add_systems(
                 OnExit(AppState::Loading),
-                (|mut next_state: ResMut<NextState<DebugNavmeshState>>, mut commands: Commands| {
+                (|mut next_state: ResMut<NextState<DebugNavmeshState>>| {
                     next_state.set(DebugNavmeshState::Visible);
-                    commands.trigger(log_event!(StateChangeEvent(DebugNavmeshState::Visible)));
                 })
                 .after(generate_map),
             );
@@ -33,19 +34,12 @@ impl Plugin for DebugNavmeshPlugin {
     }
 }
 
-fn on_debug_navmesh_state_change(
-    event: On<StateChangeEvent<DebugNavmeshState>>,
+fn spawn_navmesh_tiles(
     mut commands: Commands,
     arc_navmesh: Res<ArcNavmesh>,
     mut meshes: ResMut<Assets<Mesh>>,
     assets: Res<AssetsCollection>,
 ) {
-    let StateChangeEvent(ref state) = *event;
-    // tiles are despawned by DespawnOnExit when the state leaves Visible
-    if *state != DebugNavmeshState::Visible {
-        return;
-    }
-
     let mesh = Mesh::from(Rectangle::new(config().tile.size, config().tile.size));
     let mesh_handle = meshes.add(mesh);
 

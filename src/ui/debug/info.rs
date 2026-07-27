@@ -3,7 +3,6 @@ use crate::ui::headline_text_bundle;
 use crate::assets::FontAssets;
 use crate::async_queue::AsyncQueueCounter;
 use crate::config::DebugNoiseState;
-use crate::events::StateChangeEvent;
 use crate::prelude::*;
 use crate::ui::DebugGridState;
 use crate::ui::DebugMovepathState;
@@ -100,7 +99,6 @@ fn format_headline(async_queue_counter: &Res<AsyncQueueCounter>) -> String {
 
 #[allow(clippy::too_many_arguments)]
 pub fn handle_debug_info_keys(
-    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     // query: Query<Entity>,
     mut query: Query<(&mut Visibility, &mut Node), With<DebugHelpBlockUIMarker>>,
@@ -140,23 +138,19 @@ pub fn handle_debug_info_keys(
     }
 
     if keys.just_pressed(KeyCode::KeyN) {
-        let new_state = match debug_navmesh_state.get() {
+        next_debug_navmesh_state.set(match debug_navmesh_state.get() {
             DebugNavmeshState::Visible => DebugNavmeshState::Hidden,
             DebugNavmeshState::Hidden => DebugNavmeshState::Visible,
-        };
-        next_debug_navmesh_state.set(new_state.clone());
-        commands.trigger(log_event!(StateChangeEvent(new_state)));
+        });
     }
 
     if keys.just_pressed(KeyCode::KeyP) {
-        let new_state = match debug_noise_state.get() {
+        next_debug_noise_state.set(match debug_noise_state.get() {
             DebugNoiseState::Hidden => DebugNoiseState::HeightNoise,
             DebugNoiseState::HeightNoise => DebugNoiseState::HumidityNoise,
             DebugNoiseState::HumidityNoise => DebugNoiseState::PropsNoise,
             DebugNoiseState::PropsNoise => DebugNoiseState::Hidden,
-        };
-        next_debug_noise_state.set(new_state.clone());
-        commands.trigger(log_event!(StateChangeEvent(new_state)));
+        });
     }
 
     if keys.just_pressed(KeyCode::KeyM) {
