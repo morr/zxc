@@ -149,3 +149,23 @@ fn property_text_bundle<T: Default>(
         T::default(),
     )
 }
+
+/// То же, что `property_text_bundle`, но маркер передаётся значением — так он
+/// может нести сущность-источник и имя поля, и система обновления обходится
+/// одним плоским запросом вместо рекурсии по `Children`.
+fn marked_property_text_bundle<T: Component>(
+    marker: T,
+    text: String,
+    font_assets: &Res<FontAssets>,
+) -> (Text, TextFont, TextColor, T) {
+    (
+        Text(text),
+        TextFont {
+            font: font_assets.fira.clone().into(),
+            font_size: FontSize::Px(16.),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        marker,
+    )
+}
