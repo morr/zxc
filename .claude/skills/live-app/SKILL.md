@@ -1,20 +1,26 @@
 ---
 name: live-app
-description: Use when a change has to be verified in the actually running app, not just by cargo test — launching the Bevy app in the background, querying and driving the live world over Bevy Remote Protocol with the bundled `brp` CLI, reading its trace log, and shutting it down. Covers the post-refactor smoke-test loop.
+description: Use when a change has to be verified in the actually running app, not just by cargo test — launching the Bevy app in the background, querying and driving the live world over Bevy Remote Protocol with the bundled `brp` CLI, taking screenshots, reading its trace log, and shutting it down. Covers the post-refactor smoke-test loop.
 ---
 
 # Running the app and inspecting it live
 
-`main.rs` registers `RemotePlugin` + `RemoteHttpPlugin`, so every run exposes a
+An app whose `main.rs` registers `RemotePlugin` + `RemoteHttpPlugin` exposes a
 JSON-RPC 2.0 endpoint on `http://127.0.0.1:15702/`. Combined with the trace-level
 log on stdout, that is enough to verify behaviour without touching the window.
 
 **Talk to it through `scripts/brp`, never through raw `curl`.** The script is the
 whole point of this skill: it resolves short type names, aggregates results,
-sends synthetic input on every channel Bevy needs, and turns every failure into
-one readable line. Hand-rolled `curl … | python3 -c "…json.load…"` pipelines
-were the single largest source of wasted turns in past sessions — a dead app
-produced a twenty-line traceback that hid the actual reason.
+sends synthetic input on every channel Bevy needs, waits for the things that are
+asynchronous, and turns every failure into one readable line. Hand-rolled
+`curl … | python3 -c "…json.load…"` pipelines were the single largest source of
+wasted turns in past sessions — a dead app produced a twenty-line traceback that
+hid the actual reason.
+
+This file is engine-level and shared between projects. **Anything specific to
+the app you are in — its types, resources, debug toggles, panel coordinates —
+belongs in `<project-root>/.claude/live-app-project.md`. Read it first if it
+exists**; it is the difference between querying `Pawn` and querying `Human`.
 
 ## When to use this
 
@@ -22,7 +28,7 @@ produced a twenty-line traceback that hid the actual reason.
   (observer/event migrations, state-tag hooks, plugin registration, UI spawns).
 - To confirm entities actually get spawned / states actually transition.
 - To inspect real values of components and resources, or to drive the app:
-  trigger events, mutate config, click UI, move a pawn.
+  trigger events, mutate config, click UI, move the camera, take a screenshot.
 
 Do **not** boot the app for something a unit test in `tests/` already covers.
 
@@ -37,32 +43,40 @@ Bash(command: "cargo run 2>&1", run_in_background: true)
   `/private/tmp/claude-501/<project-slug>/<session>/tasks/<task_id>.output`.
   Everything log-based below greps that file — save the path.
 - `2>&1` matters: Bevy logs to stderr.
-- Warm build → window in ~5 s. Cold / dependency change → 3–6 min; poll the
-  output file instead of guessing.
 - **One instance at a time.** A second process cannot bind 15702 and its BRP
   calls silently answer from the *old* process. Stop the previous task first.
 
-## 2. Waiting
-
-Foreground `sleep` is blocked by the harness. Use:
+## 2. Wait for it — don't guess
 
 ```bash
-perl -e 'select(undef,undef,undef,12)'   # 12 s
+b=.claude/skills/live-app/scripts/brp
+$b wait           # polls the port, prints `alive after 7.3s: …`
 ```
 
-12–15 s after launch is enough for asset loading (in a project with a loading
-state, `AppState::Loading` → `Playing`) plus a few seconds of simulation. For
-behaviour that needs simulated time, wait longer or raise the time scale (§6).
+A warm build reaches the window in seconds, a cold one takes minutes, and asset
+loading sits on top of that. A fixed sleep can only be too short (every later
+command in the same line dies with connection-refused) or too long. `wait` blocks
+until the port answers and gives up after 180 s with a message that says to check
+the build.
+
+`wait` covers "the app is up". Being *ready* — assets loaded, world spawned — is
+project-specific: wait for the state to flip or for the project's ready marker in
+the log (see the project appendix), e.g.
+
+```bash
+until grep -q '<ready marker>' $f; do sleep 2; done      # inside a loop is fine
+```
+
+Simulated time still costs real time; see §6 before waiting minutes for it.
 
 ## 3. Health check first
 
 ```bash
 f=/private/tmp/.../tasks/<task_id>.output
 grep -cE 'panicked|ERROR' $f
-.claude/skills/live-app/scripts/brp alive
+$b alive
 ```
 
-`brp alive` answers `alive: Bevy Remote Protocol 0.19.0 …` or exactly why not.
 A build error also lands in the output file — a zero-byte or `error[E` output
 means nothing is listening, so don't waste turns.
 
@@ -75,25 +89,27 @@ name prints candidates instead of silently returning nothing.
 
 | | |
 |---|---|
-| `alive` / `methods` / `types [substr]` | is it up, `rpc.discover`, registered type paths |
+| `alive` / `wait [secs]` / `methods` / `types [substr]` | is it up, block until it is, `rpc.discover`, registered type paths |
 | `count <Type>…` | entity count per type (strict — a typo is an error, not `0`) |
-| `with <Type> [--without T]` | entity ids matching a filter |
+| `with <Type> [--without T] [--ids]` | entity ids matching a filter; `--ids` prints bare ids for `$( … )` |
 | `get <entity> [Type…]` | component **values** on one entity (all components if none given) |
 | `comps <entity>` | component type paths on one entity |
 | `q <Type>… [--with T] [--without T] [--limit N]` | query, entity + values |
 | `res [substr]` / `res get <R> [.path]` / `res set <R> <.path> <json>` | resources |
-| `time` / `pause` / `resume` / `speed <mult>` | drive `Time<Virtual>` |
+| `time` / `pause` / `resume` / `speed <mult>` | drive simulation time |
 | `event <Type> [json]` / `msg <Type> <json>` | trigger an event / write a message |
-| `window` / `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | window + synthetic input, all in **logical** px |
+| `window` / `cam [x y [zoom]]` / `raise` / `shot [file]` | window, camera, focus, screenshot |
+| `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | synthetic input + UI readback, all in **logical** px |
 | `spawn <json>` / `despawn <e>` / `insert <e> <json>` / `remove <e> <Type>…` | world edits |
 | `quit` | `AppExit::Success` |
 | `raw <method> [params-json]` | escape hatch, prints the raw JSON-RPC response |
 
-`BRP_URL` / `BRP_TIMEOUT` override the endpoint and the 5 s timeout.
+`BRP_URL` / `BRP_TIMEOUT` override the endpoint and the 15 s timeout.
 
 Only reach for `raw` when a method has no subcommand (`schedule.graph`,
 `registry.schema`, the `+watch` streams). If you find yourself writing a python
-one-liner to post-process `raw` twice, add a subcommand to the script instead.
+one-liner to post-process `raw` twice, or repeating the same three-command
+incantation in every session, add a subcommand to the script instead.
 
 ## 5. What is readable — and what makes it readable
 
@@ -108,13 +124,6 @@ pub struct Pawn { … }
 app.register_type::<Pawn>();   // <- without this: not in the registry at all
 ```
 
-In this project that is already done for the gameplay core — `Pawn`, `Movable`,
-`Commandable`, `Restable`, `Feedable`, `Workable`, `Carryable` + relationships,
-`Bed`/`BedOwnedBy`/`OwnedBed`, `Farm`, `Storage`, every state tag from
-`exclusive_state_tags!` (the macro emits `register_types(app)` per group — call
-it from the plugin), and the resources `TasksQueue`, `FoodStock`,
-`AvailableBeds`, `RootConfig`, `MapGeneratorConfig`.
-
 Consequences worth knowing:
 
 - `world.query` on an **unregistered** project type still *counts* entities but
@@ -127,60 +136,93 @@ Consequences worth knowing:
 - Adding `#[reflect(Component)]` inside a macro-generated module needs
   `use bevy::ecs::reflect::ReflectComponent;` in the expansion — the attribute
   resolves that name at the expansion site, not where the macro is defined.
+- Engine types are registered by Bevy itself, project types are not — a
+  third-party or engine component that never got `register_type` (some camera
+  controllers, for instance) is simply invisible; query `Transform` instead.
+
+### Resources
+
+```bash
+$b res get RootConfig .feedable            # dot path into the value
+$b res set RootConfig .feedable.food_consumption_per_day 4.0
+$b res set City . '"Tula"'                 # `.` replaces the WHOLE resource
+$b res set DebugDoors .0 true              # tuple struct field
+```
+
+Values are JSON, so a unit-enum variant is a *quoted string* (`'"Tula"'`), and
+the shell quoting has to survive that. Path `.` (or `''`) means the whole
+resource; bevy's own path parser rejects a literal `.` with "expected an
+identifier", so the script rewrites it.
 
 ### Events
 
-`event <Type>` needs `#[reflect(Event)]` + `register_type`. Registered so far —
-extend the list when a new one is needed:
+`event <Type>` needs `#[reflect(Event)]` + `register_type`.
 
 ```bash
-brp event SpawnCarryableEvent '{"kind":"Food","amount":7,"grid_tile":[3,3]}'
-brp event MoveToCommand '{"commandable_entity":4294966833,"grid_tile":[7,7]}'
-brp event ScheduleTaskEvent '{"0":{"CarryItem":{"carryable_entity":123,"destination_grid_tile":[0,0]}},"1":"PushBack"}'
-brp event PawnDeathEvent '{"entity":4294966833,"reason":"Starvation"}'
+$b event SpawnCarryableEvent '{"kind":"Food","amount":7,"grid_tile":[3,3]}'
+$b event PawnDeathEvent '{"entity":4294966833,"reason":"Starvation"}'
 ```
 
 Tuple-struct events are serialized with positional keys (`"0"`, `"1"`).
-An event triggered over BRP does **not** pass through the `log_event!` call
-site, so it produces no `Event <Name>` log line — verify it by its effect
-(`brp get`, `brp res get`), not by grepping the log.
+An event triggered over BRP does **not** pass through the project's own
+`log_event!`-style call site, so it may produce no log line — verify it by its
+effect (`brp get`, `brp res get`), not by grepping the log.
 
-## 6. Recipes
-
-```bash
-b=.claude/skills/live-app/scripts/brp
-
-$b count Pawn Carryable Farm Bed              # the workhorse
-$b with Pawn --without PawnStateDeadTag       # state machine actually moves
-$b get 4294966833                             # everything on the pawn
-$b get 4294966833 Movable Commandable         # just these
-$b q Carryable Transform --limit 5            # note: a row needs ALL listed components
-```
-
-Read / drive game time — the cheapest way to fast-forward a simulation test:
+## 6. Time and speed
 
 ```bash
 $b time            # paused=True speed=25.0 elapsed=0.0s
-$b resume; $b speed 100
-# … wait, then check counters …
-$b speed 25        # restore if the user is watching the same window
+$b resume; $b speed 20
 ```
 
 `Time<Virtual>` reports `paused: true` while the window is unfocused; that is
 not a bug. `resume` un-pauses it regardless.
 
-Config edits apply live, including derived fields:
+**Check how the project drives time before trusting `speed`.** An app with its
+own speed governor — a system writing `set_relative_speed` every frame from its
+own resource — reverts a direct write on the next frame: the call answers
+`speed=20.0`, the simulation keeps crawling, and the only symptom is that the
+counters you waited for never move. When `.claude/live-app.json` names that
+resource, `brp speed` writes it instead; if the project has one and the config
+doesn't mention it, add it there.
+
+Such a governor usually also **caps** the speed by frame rate (there is only so
+much `FixedUpdate` time in a frame), so a requested 100x can silently settle at
+15x. Read the effective value back before concluding that N minutes of
+simulation have passed.
+
+## 7. Screenshots and the window
 
 ```bash
-$b res get RootConfig feedable
-$b res set RootConfig .feedable.food_consumption_per_day 4.0
+$b shot                       # raise the window, trigger, wait for the file
+$b cam 2800 1850 4.5          # frame a spot first (world units, zoom = ortho scale)
+$b cam                        # read back where the camera is
 ```
 
-Avoid unbounded dumps: in a project with a tilemap, `Transform` alone matches
-hundreds of thousands of entities. `count` / `q --limit` keep that in check —
-never pipe a full query into the transcript.
+Then `Read` the file. Two failure modes the command handles for you, both of
+which read as "the feature is broken" when they happen:
 
-## 7. Synthetic input
+- **An occluded window renders black.** The capture is of the real surface, so
+  anything on top of the game window ends up in the png. `shot` raises the app
+  first (macOS, via the `process` key in the project config).
+- **The png is written asynchronously.** A trigger followed by `ls` shows the
+  *previous* screenshot; `shot` waits for the file to change and settle.
+
+`shot` needs the project config to know how this app takes a screenshot
+(`shot.event` / `shot.path`) — see §11. Bevy's own route (`world.spawn_entity` a
+`Screenshot` + `world.observe+watch` for `ScreenshotCaptured`) still needs `raw`
+and cannot attach the `save_to_disk` observer, which is why apps expose an event.
+
+A cheap sanity check on the result without spending a Read:
+
+```bash
+magick identify -format "mean brightness: %[fx:mean]\n" screenshot.png
+```
+
+Beware a camera controller that smooths or clamps: after `cam`, read it back if
+the framing looks wrong — the app may have pulled the camera somewhere else.
+
+## 8. Synthetic input
 
 ```bash
 $b window                     # entity, physical size, scale_factor, logical size
@@ -208,22 +250,18 @@ mouse input on two independent channels, and neither derives the other.
 Bevy's own `examples/remote/integration_test.rs` — clicks UI buttons but leaves
 `just_pressed` false forever, which reads as "the click did nothing".
 
-Screenshots over BRP (`world.spawn_entity` a `Screenshot` + `world.observe+watch`
-for `ScreenshotCaptured`) still need `raw`; the window must be actually visible,
-an occluded window renders black.
+A UI text node is often the cheapest telemetry the app already computes: read it
+with `texts <substr>` instead of recomputing the same number over BRP.
 
-## 8. Log-based verification (still the stronger half)
+## 9. Log-based verification (still the stronger half)
 
-`LogPlugin` runs with `filter: "info,<crate>=trace"`. Where the project emits
-structured lines for state transitions and events (via `log_state_change!` /
-`log_event!`), counting them proves things BRP cannot see:
+Where the project emits structured lines for state transitions and events,
+counting them proves things BRP cannot see:
 
 ```bash
 f=/private/tmp/.../tasks/<task_id>.output
 echo "panics:          $(grep -cE 'panicked|ERROR' $f)"
-echo "tasks scheduled: $(grep -c 'ScheduleTaskEvent' $f)"
 echo "work started:    $(grep -c 'Idle => BeingWorked' $f)"
-echo "commands done:   $(grep -c 'CommandCompleteEvent' $f)"
 ```
 
 To see what a healthy run looks like, histogram it:
@@ -233,29 +271,46 @@ grep -oE 'Event [A-Za-z]+' $f | sort | uniq -c | sort -rn | head
 grep -oE '=> [A-Za-z]+'     $f | sort | uniq -c | sort -rn | head
 ```
 
-A healthy ~30 s run shows hundreds of `EntityStateChangeEvent`, dozens of
-`MoveToCommand` / `CommandCompleteEvent`, and non-zero `=> Idle`. All-zero
-counters after a refactor mean observers stopped firing even though the build is
-green. Measure **deltas** around an action (`before=$(grep -c … $f)`) rather
-than absolute counts — the AI keeps producing events on its own.
+All-zero counters after a refactor mean observers stopped firing even though the
+build is green. Measure **deltas** around an action (`before=$(grep -c … $f)`)
+rather than absolute counts — a live simulation keeps producing events on its own.
 
-## 9. One-shot smoke test
+## 10. One-shot smoke test
 
 ```bash
-perl -e 'select(undef,undef,undef,15)'
-f=/private/tmp/.../tasks/<task_id>.output
 b=.claude/skills/live-app/scripts/brp
+f=/private/tmp/.../tasks/<task_id>.output
+$b wait
 echo "panics: $(grep -cE 'panicked|ERROR' $f)"
-$b alive
-$b resume; $b speed 50
-perl -e 'select(undef,undef,undef,10)'
-echo "work started:  $(grep -c 'Idle => BeingWorked' $f)"
-echo "commands done: $(grep -c 'CommandCompleteEvent' $f)"
-$b count Pawn Carryable Farm
-$b get $($b with Pawn | grep -oE '[0-9]+' | tail -1) Pawn Movable Commandable
+$b resume; $b speed 10
+$b count <the project's core types>
+$b shot
 ```
 
-## 10. Shutdown
+Then `Read` the screenshot and stop the task.
+
+## 11. Project config
+
+`<project-root>/.claude/live-app.json` — read by the script, every key optional:
+
+```json
+{
+  "process": "target/debug/myapp",
+  "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png"},
+  "speed": {"resource": "SimSpeed", "path": ".requested"}
+}
+```
+
+Without a key the subcommand that needs it says exactly what to add, so a new
+project starts working after one edit here instead of a per-project fork of this
+skill.
+
+`<project-root>/.claude/live-app-project.md` — the prose companion: which types
+and resources are registered, the debug toggles, the ready marker in the log, the
+panel coordinates for `click`, the world coordinates worth framing with `cam`.
+Keep it in step with the code; a stale inventory costs more than no inventory.
+
+## 12. Shutdown
 
 ```
 TaskStop(task_id: "<task_id>")
@@ -267,7 +322,7 @@ around. Stop the app before rebuilding or relaunching: leaving it running holds
 come from the stale process. If the user asked for the app to stay open, say so
 and leave it.
 
-## 11. Gotchas
+## 13. Gotchas
 
 - **`http_proxy` in the environment breaks naive python clients.** `urllib`
   honours it and sends the request in absolute form with a
@@ -287,3 +342,6 @@ and leave it.
 - `world.list_components` lists only components; events and plain data types
   live in `registry.schema`. The script's name resolution merges both, so short
   names work for `event` / `msg` too.
+- Avoid unbounded dumps: in a project with a tilemap, `Transform` alone matches
+  hundreds of thousands of entities. `count` / `q --limit` keep that in check —
+  never pipe a full query into the transcript.

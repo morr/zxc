@@ -29,14 +29,20 @@ paths (`bevy_ui::widget::text::Text`) always work.
   res [substr]                   list resources, optionally filtered
   res get <Resource> [.path]     read a resource (dot path into the value)
   res set <Resource> <.path> <json-value>
+                                 path `.` sets the whole resource
 
   time                           paused / speed / elapsed
-  pause | resume | speed <mult>  drive Time<Virtual>
+  pause | resume | speed <mult>  drive Time<Virtual> (or the project's own
+                                 speed resource, see the config below)
 
   event <Type> [json-value]      world.trigger_event
   msg <Type> <json-value>        world.write_message
 
+  wait [secs]                    poll the port until the app answers (default 180)
   window                         window entity, size, scale_factor
+  cam [<x> <y> [zoom]]           read / move the 2d camera (world units)
+  raise                          bring the app window to the front (macOS)
+  shot [file]                    raise, take a screenshot, wait for the file
   hover <x> <y>                  move the cursor (logical px)
   click <x> <y>                  hover + press + release (logical px)
   ui-at <x> <y>                  ui nodes under a logical-px point
@@ -47,7 +53,19 @@ paths (`bevy_ui::widget::text::Text`) always work.
   insert <entity> <json-components> | remove <entity> <Type>...
   quit                           AppExit::Success
 
-Env: BRP_URL (default http://127.0.0.1:15702/), BRP_TIMEOUT (default 5).
+Env: BRP_URL (default http://127.0.0.1:15702/), BRP_TIMEOUT (default 15).
+
+Project config: the nearest `.claude/live-app.json` walking up from the working
+directory. Every key is optional; without it the subcommand says what it would
+need instead of guessing.
+
+  {
+    "process": "target/debug/myapp",         // for `raise` / `shot`
+    "shot": {"event": "TakeScreenshotEvent", // app-side trigger, and where it
+             "path": "screenshot.png"},      //   writes (relative to the root)
+    "speed": {"resource": "SimSpeed",        // when the app governs
+              "path": ".requested"}          //   Time<Virtual> itself
+  }
 """
 
 from __future__ import annotations
@@ -55,12 +73,18 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import pathlib
+import subprocess
 import sys
 import time as _time
 import urllib.parse
 
 URL = os.environ.get("BRP_URL", "http://127.0.0.1:15702/")
-TIMEOUT = float(os.environ.get("BRP_TIMEOUT", "5"))
+# 5 s was too tight in practice: a world with tens of thousands of entities
+# needs longer for a full `world.query`, and a screenshot round-trip longer
+# still. The timeout only bounds the failure case, so a generous default costs
+# nothing on a healthy app.
+TIMEOUT = float(os.environ.get("BRP_TIMEOUT", "15"))
 
 # BRP runs in RemoteLast, so state read right after a write can be one frame
 # stale. Input sequences need a beat between steps for observers to run.
@@ -70,6 +94,46 @@ INPUT_SETTLE = 0.35
 def die(msg: str, code: int = 2):
     print(f"brp: {msg}", file=sys.stderr)
     sys.exit(code)
+
+
+# ------------------------------------------------------------- project config
+
+_CONFIG: tuple[pathlib.Path, dict] | None = None
+
+
+def config() -> tuple[pathlib.Path, dict]:
+    """(project root, config dict) from the nearest `.claude/live-app.json`.
+
+    Everything project-shaped — how the app takes a screenshot, which resource
+    really drives time, what the process is called — lives there, so this script
+    stays shared between projects instead of growing per-project branches.
+    Missing file means an empty config and a subcommand that explains itself.
+    """
+    global _CONFIG
+    if _CONFIG is None:
+        root, data = pathlib.Path.cwd(), {}
+        for candidate in [root, *root.parents]:
+            path = candidate / ".claude" / "live-app.json"
+            if path.is_file():
+                try:
+                    data = json.loads(path.read_text())
+                except json.JSONDecodeError as err:
+                    die(f"{path} is not valid JSON: {err}")
+                root = candidate
+                break
+        _CONFIG = (root, data)
+    return _CONFIG
+
+
+def need_config(key: str, what: str):
+    root, data = config()
+    value = data.get(key)
+    if not value:
+        die(
+            f"no `{key}` in {root}/.claude/live-app.json — {what}. "
+            "Add it there (see `brp --help`), don't hand-roll it here."
+        )
+    return value
 
 
 def rpc(method: str, params=None):
@@ -187,6 +251,47 @@ def cmd_alive(args):
     print(f"alive: {info['title']} {info['version']} on {URL}")
 
 
+def probe() -> str | None:
+    """One non-fatal liveness check — `alive: …` line or None."""
+    url = urllib.parse.urlparse(URL)
+    conn = http.client.HTTPConnection(
+        url.hostname or "127.0.0.1", url.port or 15702, timeout=2
+    )
+    try:
+        conn.request(
+            "POST",
+            url.path or "/",
+            body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "rpc.discover"}),
+            headers={"Content-Type": "application/json"},
+        )
+        info = json.loads(conn.getresponse().read().decode())["result"]["info"]
+        return f"{info['title']} {info['version']}"
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def cmd_wait(args):
+    """Block until the app answers, instead of sleeping a guessed number of seconds.
+
+    A launch is "build (minutes, or seconds when warm) + asset load", and no
+    fixed sleep covers both — guessing short produced connection-refused
+    cascades where every later call in the same command died too.
+    """
+    budget = float(args[0]) if args else 180.0
+    start = _time.monotonic()
+    while True:
+        info = probe()
+        waited = _time.monotonic() - start
+        if info:
+            print(f"alive after {waited:.1f}s: {info} on {URL}")
+            return
+        if waited >= budget:
+            die(f"nothing on {URL} after {budget:.0f}s — build failed, or app not launched?")
+        _time.sleep(1.0)
+
+
 def cmd_methods(args):
     print("\n".join(sorted(m["name"] for m in rpc("rpc.discover")["methods"])))
 
@@ -210,18 +315,24 @@ def cmd_count(args):
 
 
 def cmd_with(args):
-    with_, without = [], []
+    with_, without, ids_only = [], [], False
     target = with_
     for a in args:
         if a == "--without":
             target = without
         elif a == "--with":
             target = with_
+        elif a == "--ids":
+            # bare ids, one per line, so `$( … | head -1)` needs no grep -oE
+            ids_only = True
         else:
             target.append(a)
     if not with_ and not without:
         die("with needs at least one type")
     rows = query(with_=resolve_all(with_), without=resolve_all(without))
+    if ids_only:
+        print("\n".join(str(r["entity"]) for r in rows))
+        return
     print(f"{len(rows)} entities: {[r['entity'] for r in rows[:60]]}")
 
 
@@ -303,8 +414,14 @@ def cmd_res(args):
         print(fmt(value))
     else:
         if len(rest) < 3:
-            die("res set needs <Resource> <.path> <json-value>")
+            die("res set needs <Resource> <.path> <json-value>  (path `.` = whole resource)")
         name, dotpath, raw = rest[0], rest[1], rest[2]
+        # Replacing a whole resource (an enum config, a newtype) is spelled with
+        # an empty path in BRP; a literal "." errors deep inside bevy's path
+        # parser with "expected an identifier, but reached end of path string",
+        # which reads as a bug in the value, not in the path. Accept both.
+        if dotpath == ".":
+            dotpath = ""
         path = name if "::" in name else None
         if path is None:
             hits = [r for r in rpc("world.list_resources") if short(r) == name]
@@ -348,8 +465,25 @@ def cmd_resume(args):
 
 
 def cmd_speed(args):
+    """Set the time scale where the app actually reads it from.
+
+    An app that runs its own speed governor (a system writing
+    `Time<Virtual>::set_relative_speed` every frame from its own resource)
+    silently reverts a direct write on the next frame: the call answers with the
+    requested number, and the simulation keeps crawling at the old speed. When
+    the project config names that resource, write it instead.
+    """
     if not args:
         die("speed needs a multiplier")
+    speed = config()[1].get("speed")
+    if speed:
+        cmd_res(["set", speed["resource"], speed.get("path", ""), args[0]])
+        # A governor usually caps the request by frame rate, and the cap is only
+        # visible in the resource itself — print it so a settled-lower speed
+        # isn't mistaken for "the simulation ran that long".
+        _time.sleep(INPUT_SETTLE)
+        cmd_res(["get", speed["resource"]])
+        return
     _set_virtual("relative_speed", float(args[0]))
     cmd_time(args)
 
@@ -404,6 +538,106 @@ def cmd_window(args):
         f"logical={res['physical_width'] / res['scale_factor']:.0f}x"
         f"{res['physical_height'] / res['scale_factor']:.0f}"
     )
+
+
+TRANSFORM = "bevy_transform::components::transform::Transform"
+
+
+def cmd_cam(args):
+    """Read or place the 2d camera — `cam` prints, `cam <x> <y> [zoom]` moves.
+
+    Framing a spot of the world for a screenshot is otherwise a hand-written
+    `insert` with the full `bevy_transform::…::Transform` path and a literal
+    identity quaternion, retyped from scratch every time.
+
+    `zoom` is the orthographic scale: bigger = further out (2.0 shows twice the
+    world per pixel row). Beware an app-side camera controller that smooths or
+    clamps the transform — it can pull the camera back within a frame; read it
+    back (plain `cam`) when the result looks unexpected.
+    """
+    rows = query([TRANSFORM], with_=[resolve("Camera2d")])
+    if not rows:
+        die("no Camera2d entity")
+    entity = rows[0]["entity"]
+    current = rows[0]["components"][TRANSFORM]
+    if not args:
+        x, y, _ = current["translation"]
+        print(f"cam {entity} at {x:.0f},{y:.0f} zoom={current['scale'][0]:.3f}")
+        return
+    if len(args) < 2:
+        die("cam needs <x> <y> [zoom]")
+    x, y = float(args[0]), float(args[1])
+    zoom = float(args[2]) if len(args) > 2 else current["scale"][0]
+    rpc(
+        "world.insert_components",
+        {
+            "entity": entity,
+            "components": {
+                TRANSFORM: {
+                    "translation": [x, y, current["translation"][2]],
+                    "rotation": [0.0, 0.0, 0.0, 1.0],
+                    "scale": [zoom, zoom, 1.0],
+                }
+            },
+        },
+    )
+    print(f"cam {entity} at {x:.0f},{y:.0f} zoom={zoom:.3f}")
+
+
+def cmd_raise(args):
+    """Bring the app window to the front (macOS).
+
+    A BRP screenshot captures the actual surface: an occluded window renders
+    black, and a black png reads as "the feature is broken" rather than "the
+    editor is on top of the game".
+    """
+    process = need_config("process", "needed to find the app's pid")
+    if sys.platform != "darwin":
+        die(f"raise is macOS-only; bring the window showing `{process}` to the front by hand")
+    pid = subprocess.run(
+        ["pgrep", "-f", process], capture_output=True, text=True
+    ).stdout.split()
+    if not pid:
+        die(f"no running process matching `{process}` — is the app up?")
+    script = (
+        f"tell application \"System Events\" to set frontmost of "
+        f"(first process whose unix id is {pid[0]}) to true"
+    )
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if result.returncode != 0:
+        die(f"osascript failed: {result.stderr.strip()}")
+    _time.sleep(0.6)
+    print(f"raised pid {pid[0]} ({process})")
+
+
+def cmd_shot(args):
+    """Screenshot end to end: raise the window, trigger, wait for the file.
+
+    The wait is the point. The app writes the png asynchronously (a frame is
+    rendered, read back, then saved), so an `ls` right after the trigger shows
+    the *previous* screenshot — and reading that stale file is invisible, it
+    just looks like the change did nothing.
+    """
+    shot = need_config("shot", "needed to know how this app takes a screenshot")
+    root = config()[0]
+    path = pathlib.Path(args[0]) if args else root / shot.get("path", "screenshot.png")
+    before = path.stat().st_mtime if path.exists() else 0.0
+    if config()[1].get("process") and sys.platform == "darwin":
+        cmd_raise([])
+    cmd_event([shot["event"]])
+    deadline = _time.monotonic() + 30.0
+    size = -1
+    while _time.monotonic() < deadline:
+        _time.sleep(0.4)
+        if not path.exists() or path.stat().st_mtime <= before:
+            continue
+        # written asynchronously — settle for one poll of unchanged size
+        current = path.stat().st_size
+        if current == size:
+            print(f"{path} {size} bytes")
+            return
+        size = current
+    die(f"{path} did not change within 30s — is `{shot['event']}` wired to a screenshot?")
 
 
 def _cursor(entity, res, x, y):
@@ -563,7 +797,11 @@ COMMANDS = {
     "speed": cmd_speed,
     "event": cmd_event,
     "msg": cmd_msg,
+    "wait": cmd_wait,
     "window": cmd_window,
+    "cam": cmd_cam,
+    "raise": cmd_raise,
+    "shot": cmd_shot,
     "hover": cmd_hover,
     "click": cmd_click,
     "ui-at": cmd_ui_at,
