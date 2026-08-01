@@ -32,10 +32,10 @@ exists**; it is the difference between querying `Pawn` and querying `Human`.
 
 Do **not** boot the app for something a unit test in `tests/` already covers.
 
-## 1. Launch
+## 1. Launch — on your own port
 
 ```
-Bash(command: "cargo run 2>&1", run_in_background: true)
+Bash(command: "BRP_PORT=15703 cargo run 2>&1", run_in_background: true)
 ```
 
 - **Always background.** Foreground blocks until the window is closed.
@@ -43,8 +43,29 @@ Bash(command: "cargo run 2>&1", run_in_background: true)
   `/private/tmp/claude-501/<project-slug>/<session>/tasks/<task_id>.output`.
   Everything log-based below greps that file — save the path.
 - `2>&1` matters: Bevy logs to stderr.
-- **One instance at a time.** A second process cannot bind 15702 and its BRP
-  calls silently answer from the *old* process. Stop the previous task first.
+- **Always `BRP_PORT`.** The user very often has the app open already, on the
+  default 15702. Two apps cannot share a port: the second one's HTTP server fails
+  to bind without logging anything at all (§13), and every BRP call is then
+  answered by *their* process — counts,
+  screenshots, `res set`, city switches all land in someone else's window, and
+  nothing in any reply hints at it. The symptom is subtle and expensive: numbers
+  that don't move, a screenshot that doesn't show your change, a toggle that
+  "doesn't work". Launching on a port of your own makes that impossible.
+- The port the client uses comes from `"port"` in `.claude/live-app.json` (§11) —
+  keep the two the same, and the launch command is the only place the number is
+  typed. If the app is not wired to `BRP_PORT` yet, wire it (see §11) instead of
+  falling back to the shared default.
+- **Another agent session may already hold that port.** The config port separates
+  you from the user, not from a parallel session in the same repo. With the §11
+  wiring an explicit busy port is a panic in the first lines of the launch output
+  (`BRP port 15703 is busy … pick a free BRP_PORT`) — take the next one up and
+  pass it to the client too, since the config still says 15703:
+
+  ```bash
+  BRP_PORT=15704 $b alive          # the prefix goes on every call in that session
+  ```
+- **One instance of yours at a time.** Stop your previous task before relaunching;
+  the user's instance is theirs, leave it alone.
 
 ## 2. Wait for it — don't guess
 
@@ -74,11 +95,23 @@ Simulated time still costs real time; see §6 before waiting minutes for it.
 ```bash
 f=/private/tmp/.../tasks/<task_id>.output
 grep -cE 'panicked|ERROR' $f
-$b alive
+$b alive            # alive: qwe 0.1.0 on http://127.0.0.1:15703/ (pid 40321)
 ```
 
 A build error also lands in the output file — a zero-byte or `error[E` output
 means nothing is listening, so don't waste turns.
+
+**Check the pid is yours.** `alive` and `wait` print the pid that actually
+listens on the port; it must be the process the background task started
+(`pgrep -f <process>` on the task, or the `qwe` line in the task output). If it
+isn't, you are driving the user's app. `brp procs` lists every copy of the
+binary with its port and start time, which says at a glance who is who:
+
+```bash
+$b procs
+# pid 40321  ports 15703  started Fri Aug  1 13:40:11 2026  <- this shell's brp
+# pid 39004  ports 15702  started Fri Aug  1 09:12:55 2026
+```
 
 ## 4. The `brp` CLI
 
@@ -89,7 +122,8 @@ name prints candidates instead of silently returning nothing.
 
 | | |
 |---|---|
-| `alive` / `wait [secs]` / `methods` / `types [substr]` | is it up, block until it is, `rpc.discover`, registered type paths |
+| `alive` / `wait [secs]` / `methods` / `types [substr]` | is it up (and which pid), block until it is, `rpc.discover`, registered type paths |
+| `procs` | every running copy of the app: pid, listening port, start time |
 | `count <Type>…` | entity count per type (strict — a typo is an error, not `0`) |
 | `with <Type> [--without T] [--ids]` | entity ids matching a filter; `--ids` prints bare ids for `$( … )` |
 | `get <entity> [Type…]` | component **values** on one entity (all components if none given) |
@@ -104,7 +138,8 @@ name prints candidates instead of silently returning nothing.
 | `quit` | `AppExit::Success` |
 | `raw <method> [params-json]` | escape hatch, prints the raw JSON-RPC response |
 
-`BRP_URL` / `BRP_TIMEOUT` override the endpoint and the 15 s timeout.
+The endpoint resolves in this order: `BRP_URL`, `BRP_PORT`, `"port"` from the
+project config, then 15702. `BRP_TIMEOUT` overrides the 15 s timeout.
 
 Only reach for `raw` when a method has no subcommand (`schedule.graph`,
 `registry.schema`, the `+watch` streams). If you find yourself writing a python
@@ -204,7 +239,9 @@ which read as "the feature is broken" when they happen:
 
 - **An occluded window renders black.** The capture is of the real surface, so
   anything on top of the game window ends up in the png. `shot` raises the app
-  first (macOS, via the `process` key in the project config).
+  first (macOS, via the `process` key in the project config) — the *right* app:
+  it raises whoever listens on our port, so a second copy on screen cannot steal
+  the focus and hand you a screenshot of the wrong world.
 - **The png is written asynchronously.** A trigger followed by `ls` shows the
   *previous* screenshot; `shot` waits for the file to change and settle.
 
@@ -280,7 +317,7 @@ rather than absolute counts — a live simulation keeps producing events on its 
 ```bash
 b=.claude/skills/live-app/scripts/brp
 f=/private/tmp/.../tasks/<task_id>.output
-$b wait
+$b wait                                          # prints the pid — check it is yours
 echo "panics: $(grep -cE 'panicked|ERROR' $f)"
 $b resume; $b speed 10
 $b count <the project's core types>
@@ -296,6 +333,7 @@ Then `Read` the screenshot and stop the task.
 ```json
 {
   "process": "target/debug/myapp",
+  "port": 15703,
   "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png"},
   "speed": {"resource": "SimSpeed", "path": ".requested"}
 }
@@ -304,6 +342,31 @@ Then `Read` the screenshot and stop the task.
 Without a key the subcommand that needs it says exactly what to add, so a new
 project starts working after one edit here instead of a per-project fork of this
 skill.
+
+`"port"` is the agent's own BRP port (§1) and needs a few lines in the app so it
+can be launched there — the default stays 15702, so the user's plain `cargo run`
+is unaffected:
+
+```rust
+let port = std::env::var("BRP_PORT")
+    .map(|v| v.parse().expect("BRP_PORT is not a port number"))
+    .unwrap_or(bevy::remote::http::DEFAULT_PORT);
+// bevy_remote detaches its server task, so a failed bind is never reported —
+// probe the port here and refuse to start rather than run without BRP
+match std::net::TcpListener::bind(("127.0.0.1", port)) {
+    Ok(_) => { app.add_plugins(RemoteHttpPlugin::default().with_port(port)); }
+    Err(err) => panic!("BRP port {port} is busy ({err}) — pick a free BRP_PORT"),
+}
+```
+
+That panic is the whole safety net: it turns "my BRP calls are answering from
+someone else's app" into a launch that visibly fails on line one. (Softening it
+to a warning for the *default* port keeps a hand-started second window working —
+see `qwe/src/main.rs::brp_port`.)
+
+Putting the port in the window title (`format!("myapp :{port}")`) is worth the
+one line too: two identical windows on screen are otherwise indistinguishable,
+for you in a screenshot and for the user.
 
 `<project-root>/.claude/live-app-project.md` — the prose companion: which types
 and resources are registered, the debug toggles, the ready marker in the log, the
@@ -318,12 +381,22 @@ TaskStop(task_id: "<task_id>")
 
 `brp quit` also works (`AppExit::Success`) but leaves the background task
 around. Stop the app before rebuilding or relaunching: leaving it running holds
-15702, keeps a window on the user's screen, and makes the next run's BRP answers
-come from the stale process. If the user asked for the app to stay open, say so
-and leave it.
+the port, keeps a window on the user's screen, and makes the next run's BRP
+answers come from the stale process. If the user asked for the app to stay open,
+say so and leave it.
+
+**Stop only your own instance.** `TaskStop` can only reach the process you
+started, which is the point — never `pkill -f target/debug/app` or `brp quit`
+against the default port, both of which kill the app the user is working in.
 
 ## 13. Gotchas
 
+- **A BRP answer never says which app it came from.** Port collision is silent
+  in both directions, and the losing side is *completely* silent: `bevy_remote`
+  spawns `server_main` with `.detach()`, so the `bind` error is dropped without
+  a single log line and the app runs on looking healthy. The client meanwhile
+  gets perfectly valid answers from the wrong world. `BRP_PORT` at launch (§1)
+  plus the pid in `alive` (§3) are what make it visible; nothing downstream will.
 - **`http_proxy` in the environment breaks naive python clients.** `urllib`
   honours it and sends the request in absolute form with a
   `Proxy-Authorization` header; the BRP server answers by closing the

@@ -15,7 +15,8 @@ Type names may be short (`Pawn`, `Movable`) — they are resolved against the
 live type registry; ambiguous names print the candidates. Full reflect type
 paths (`bevy_ui::widget::text::Text`) always work.
 
-  alive                          is anything answering on the port
+  alive                          is anything answering on the port (+ its pid)
+  procs                          every running copy of the app, and its port
   methods                        rpc.discover
   types [substr]                 registered type paths, optionally filtered
 
@@ -41,7 +42,7 @@ paths (`bevy_ui::widget::text::Text`) always work.
   wait [secs]                    poll the port until the app answers (default 180)
   window                         window entity, size, scale_factor
   cam [<x> <y> [zoom]]           read / move the 2d camera (world units)
-  raise                          bring the app window to the front (macOS)
+  raise                          bring *our* app window to the front (macOS)
   shot [file]                    raise, take a screenshot, wait for the file
   hover <x> <y>                  move the cursor (logical px)
   click <x> <y>                  hover + press + release (logical px)
@@ -53,14 +54,19 @@ paths (`bevy_ui::widget::text::Text`) always work.
   insert <entity> <json-components> | remove <entity> <Type>...
   quit                           AppExit::Success
 
-Env: BRP_URL (default http://127.0.0.1:15702/), BRP_TIMEOUT (default 15).
+Env: BRP_URL (whole endpoint), BRP_PORT (port on 127.0.0.1), BRP_TIMEOUT (15 s).
+Port resolution: BRP_URL > BRP_PORT > config `port` > 15702. Launch the app on
+the same port (`BRP_PORT=… cargo run`) — otherwise a copy the user already has
+open answers instead, and nothing in the reply says so.
 
 Project config: the nearest `.claude/live-app.json` walking up from the working
 directory. Every key is optional; without it the subcommand says what it would
 need instead of guessing.
 
   {
-    "process": "target/debug/myapp",         // for `raise` / `shot`
+    "process": "target/debug/myapp",         // for `raise` / `shot` / `procs`
+    "port": 15703,                           // the agent's own BRP port; the
+                                             //   user's plain run keeps 15702
     "shot": {"event": "TakeScreenshotEvent", // app-side trigger, and where it
              "path": "screenshot.png"},      //   writes (relative to the root)
     "speed": {"resource": "SimSpeed",        // when the app governs
@@ -74,12 +80,13 @@ import http.client
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time as _time
 import urllib.parse
 
-URL = os.environ.get("BRP_URL", "http://127.0.0.1:15702/")
+DEFAULT_PORT = 15702
 # 5 s was too tight in practice: a world with tens of thousands of entities
 # needs longer for a full `world.query`, and a screenshot round-trip longer
 # still. The timeout only bounds the failure case, so a generous default costs
@@ -136,6 +143,52 @@ def need_config(key: str, what: str):
     return value
 
 
+_URL: str | None = None
+
+
+def url() -> str:
+    """Endpoint, in falling priority: `BRP_URL`, `BRP_PORT`, config `port`, 15702.
+
+    The config `port` is what keeps an agent-launched instance and the one the
+    user keeps open apart. Two apps cannot both bind a port: the second one's
+    server fails to start silently (bevy_remote detaches the task, so the bind
+    error is never logged), every BRP call is answered by the *first* process,
+    and nothing in the reply says so — counts, screenshots and resource writes
+    all quietly describe someone else's app. So the app reads its port from
+    `BRP_PORT` (see the skill), the agent launches on a port of its own, and
+    this key points the client at the same one.
+    """
+    global _URL
+    if _URL is None:
+        env = os.environ.get("BRP_URL")
+        if env:
+            _URL = env
+        else:
+            port = os.environ.get("BRP_PORT") or config()[1].get("port") or DEFAULT_PORT
+            try:
+                port = int(port)
+            except (TypeError, ValueError):
+                die(f"port is not a number: {port!r} (BRP_PORT or live-app.json `port`)")
+            _URL = f"http://127.0.0.1:{port}/"
+    return _URL
+
+
+def port_pid() -> str | None:
+    """Pid of the process listening on our port, or None.
+
+    The identity check that `alive` alone cannot give: the port answering proves
+    *an* app is up, not that it is the one just launched.
+    """
+    result = subprocess.run(
+        ["lsof", "-nP", f"-iTCP:{urllib.parse.urlparse(url()).port or DEFAULT_PORT}",
+         "-sTCP:LISTEN", "-t"],
+        capture_output=True,
+        text=True,
+    )
+    pids = result.stdout.split()
+    return pids[0] if pids else None
+
+
 def rpc(method: str, params=None):
     """Returns the `result` payload, or exits with a readable message.
 
@@ -148,14 +201,14 @@ def rpc(method: str, params=None):
     body = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params is not None:
         body["params"] = params
-    url = urllib.parse.urlparse(URL)
+    parsed = urllib.parse.urlparse(url())
     conn = http.client.HTTPConnection(
-        url.hostname or "127.0.0.1", url.port or 15702, timeout=TIMEOUT
+        parsed.hostname or "127.0.0.1", parsed.port or DEFAULT_PORT, timeout=TIMEOUT
     )
     try:
         conn.request(
             "POST",
-            url.path or "/",
+            parsed.path or "/",
             body=json.dumps(body),
             headers={"Content-Type": "application/json"},
         )
@@ -164,14 +217,14 @@ def rpc(method: str, params=None):
     # started app resets the connection (ConnectionResetError / RemoteDisconnected),
     # and an unhandled traceback would hide the only fact that matters here.
     except (OSError, http.client.HTTPException) as err:
-        die(f"no answer from {URL} ({type(err).__name__}: {err}) — app up yet?")
+        die(f"no answer from {url()} ({type(err).__name__}: {err}) — app up yet?")
     finally:
         conn.close()
 
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        die(f"{URL} answered with something that is not JSON: {raw[:200]}")
+        die(f"{url()} answered with something that is not JSON: {raw[:200]}")
 
     if "error" in payload:
         err = payload["error"]
@@ -248,19 +301,19 @@ def fmt(value) -> str:
 
 def cmd_alive(args):
     info = rpc("rpc.discover")["info"]
-    print(f"alive: {info['title']} {info['version']} on {URL}")
+    print(f"alive: {info['title']} {info['version']} on {url()} (pid {port_pid() or '?'})")
 
 
 def probe() -> str | None:
     """One non-fatal liveness check — `alive: …` line or None."""
-    url = urllib.parse.urlparse(URL)
+    parsed = urllib.parse.urlparse(url())
     conn = http.client.HTTPConnection(
-        url.hostname or "127.0.0.1", url.port or 15702, timeout=2
+        parsed.hostname or "127.0.0.1", parsed.port or DEFAULT_PORT, timeout=2
     )
     try:
         conn.request(
             "POST",
-            url.path or "/",
+            parsed.path or "/",
             body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "rpc.discover"}),
             headers={"Content-Type": "application/json"},
         )
@@ -285,10 +338,12 @@ def cmd_wait(args):
         info = probe()
         waited = _time.monotonic() - start
         if info:
-            print(f"alive after {waited:.1f}s: {info} on {URL}")
+            print(f"alive after {waited:.1f}s: {info} on {url()} (pid {port_pid() or '?'})")
             return
         if waited >= budget:
-            die(f"nothing on {URL} after {budget:.0f}s — build failed, or app not launched?")
+            die(
+                f"nothing on {url()} after {budget:.0f}s — build failed, or app not launched?"
+            )
         _time.sleep(1.0)
 
 
@@ -590,24 +645,79 @@ def cmd_raise(args):
     A BRP screenshot captures the actual surface: an occluded window renders
     black, and a black png reads as "the feature is broken" rather than "the
     editor is on top of the game".
+
+    The pid comes from whoever *listens on our port*, not from `pgrep` — with a
+    second copy of the app open (the user's), `pgrep -f target/debug/app` picks
+    an arbitrary one, and raising the wrong window means the screenshot shows
+    the wrong world. `pgrep` is only the fallback, and it says when it guessed.
     """
     process = need_config("process", "needed to find the app's pid")
     if sys.platform != "darwin":
         die(f"raise is macOS-only; bring the window showing `{process}` to the front by hand")
-    pid = subprocess.run(
-        ["pgrep", "-f", process], capture_output=True, text=True
-    ).stdout.split()
+    pid, how = port_pid(), f"listening on {url()}"
     if not pid:
-        die(f"no running process matching `{process}` — is the app up?")
+        matches = subprocess.run(
+            ["pgrep", "-f", process], capture_output=True, text=True
+        ).stdout.split()
+        if not matches:
+            die(f"no running process matching `{process}` — is the app up?")
+        if len(matches) > 1:
+            die(
+                f"{len(matches)} processes match `{process}` ({', '.join(matches)}) and "
+                f"none listens on {url()} — say which one with BRP_PORT / BRP_URL"
+            )
+        pid, how = matches[0], f"pgrep {process} — nothing listens on {url()}"
     script = (
         f"tell application \"System Events\" to set frontmost of "
-        f"(first process whose unix id is {pid[0]}) to true"
+        f"(first process whose unix id is {pid}) to true"
     )
     result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
     if result.returncode != 0:
         die(f"osascript failed: {result.stderr.strip()}")
     _time.sleep(0.6)
-    print(f"raised pid {pid[0]} ({process})")
+    print(f"raised pid {pid} ({how})")
+
+
+def cmd_procs(args):
+    """Every running copy of the app and the port each one listens on.
+
+    The answer to "am I talking to my instance or to the one the user started".
+    Two copies of the same binary are indistinguishable in the log and over BRP;
+    the port is the only thing that tells them apart, so print that mapping
+    rather than reasoning about it.
+    """
+    process = need_config("process", "needed to find the app's processes")
+    pids = subprocess.run(
+        ["pgrep", "-f", process], capture_output=True, text=True
+    ).stdout.split()
+    if not pids:
+        print(f"no process matching `{process}`")
+        return
+    mine = port_pid()
+    for pid in pids:
+        # `-a` is load-bearing: lsof ORs selection options, so without it this
+        # lists every open file of the process *plus* every listening socket on
+        # the machine, and the port column becomes noise.
+        listen = subprocess.run(
+            ["lsof", "-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN"],
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()[1:]
+        ports = sorted(
+            {
+                match.group(1)
+                for line in listen
+                for match in [re.search(r":(\d+)\s*\(LISTEN\)", line)]
+                if match
+            }
+        )
+        started = subprocess.run(
+            ["ps", "-o", "lstart=", "-p", pid], capture_output=True, text=True
+        ).stdout.strip()
+        mark = "  <- this shell's brp" if pid == mine else ""
+        print(f"pid {pid}  ports {', '.join(ports) or '-'}  started {started}{mark}")
+    if mine is None:
+        print(f"nothing listens on {url()} — that app is not the one brp talks to")
 
 
 def cmd_shot(args):
@@ -801,6 +911,7 @@ COMMANDS = {
     "window": cmd_window,
     "cam": cmd_cam,
     "raise": cmd_raise,
+    "procs": cmd_procs,
     "shot": cmd_shot,
     "hover": cmd_hover,
     "click": cmd_click,
