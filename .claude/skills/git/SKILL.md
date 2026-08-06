@@ -21,7 +21,8 @@ Style learned from `git log --author='Andrey Sidorov'`. Match it.
 
 ### Form
 - **Imperative mood, lowercase first word.** `fix missing X`, `add Y`, `remove Z`, `replace A with B`. Not `Fix...`, not `Fixes...`, not `Fixed...`.
-- **One subject line, no body.** Body is rare. Subject runs long only when class/key names demand it — e.g. `store Billing::KassaYandex::GetPayment payload by Payment::PayloadKey['get_payment'] key`.
+- **Subject: one line, 80 characters max.** A hard ceiling, not a target — `git log --oneline` has to stay readable. Go over it only when a class/key name leaves no choice, e.g. `store Billing::KassaYandex::GetPayment payload by Payment::PayloadKey['get_payment'] key`.
+- **Everything that doesn't fit goes in a body**, after a blank line: the *why*, the alternative that was rejected, measurements, the trap someone will step in next. A body is uncommon — most commits don't need one — but it is the only place for detail. Never grow the subject to hold it.
 - **No Conventional Commits prefixes.** Plain prose. No `feat:` / `fix:` / `chore:` / `refactor:` / `docs:`.
 - **Many small focused commits.** Don't squash into umbrella commits. Each step in a refactor is its own commit so the iteration is visible.
 
@@ -57,7 +58,8 @@ When the *why* matters and fits, append it with a comma, `because`, `so`, `in or
 - `misc change (to make search in the code easier)`
 - `make 'ngenius' to be uncountable, so when rails singularizes it, it is still 'ngenius' instead of 'ngeniu'`
 
-If the why doesn't fit, leave it out — don't add a body just to explain.
+Keep it to the same 80 characters. If the why doesn't fit there, either leave it out — the
+diff usually says it — or put it in the body. Never let it stretch the subject.
 
 ### Issue refs
 
@@ -88,18 +90,26 @@ Each commit is one verb on one slice. Cleanups (`fix specs`, `misc rubocop`) get
 ## How to write a commit
 
 1. Run `git status` and `git diff` (or `git diff --cached`) — see what's actually staged.
-2. Run `git log -10 --oneline` — sanity-check style against recent commits before drafting.
+2. Run `git log -10 --oneline` — to see what the neighbouring work was, not to copy its
+   style. **Calibrate length against the Examples section below, never against the last few
+   commits.** Matching whatever is at the top of the log is a ratchet with no ceiling: it
+   only ever grows, and it has already run away once here — subjects went from ~80
+   characters to 2600 in five days, one agent matching the previous one.
 3. Pick the verb (above).
-4. State what changed in 3–10 words. Add the *why* only if it fits in the subject.
+4. State what changed in 3–10 words, under 80 characters. Anything more goes in the body.
 5. If it's a grab-bag, fall back to `misc <area>`.
 6. Stage explicitly (`git add path/to/file …`), then commit in a *separate* Bash call.
 7. Use a HEREDOC for the message to preserve formatting:
    ```
    git commit -m "$(cat <<'EOF'
    fix unstable specs
+
+   The bigquery cassette was re-recorded on every run, so the order of the rows
+   flipped between runs. Freeze it instead.
    EOF
    )"
    ```
+   (The body is optional and usually absent — shown here so its shape is unambiguous.)
 8. After commit, `git status` to verify it landed (if a hook failed, the commit didn't happen — fix and create a NEW commit, do not amend).
 
 ## Examples (real, from history)
