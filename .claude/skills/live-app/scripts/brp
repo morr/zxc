@@ -35,6 +35,13 @@ paths (`bevy_ui::widget::text::Text`) always work.
   time                           paused / speed / elapsed
   pause | resume | speed <mult>  drive Time<Virtual> (or the project's own
                                  speed resource, see the config below)
+  run <sim-secs> [--wall S] [--pause]
+                                 advance simulated time, capped at S wall
+                                 seconds (default 60) — no open-ended waiting
+  delta <wall-secs> <Type|Resource>...
+                                 resume, wait a bounded window, print
+                                 before -> after deltas of entity counts and
+                                 numeric resource fields
 
   event <Type> [json-value]      world.trigger_event
   msg <Type> <json-value>        world.write_message
@@ -632,6 +639,124 @@ def cmd_speed(args):
     cmd_time(args)
 
 
+def _elapsed() -> float:
+    return rpc("world.get_resources", {"resource": VIRTUAL})["value"]["elapsed_secs"]
+
+
+def cmd_run(args):
+    """Advance *simulated* time under a hard wall-clock cap.
+
+    The habitual failure mode this replaces: "let it run for a while" turning
+    into 5–10 minutes of real waiting, when the question needed 30 seconds of
+    measurement. The target is sim seconds (crank `speed` up first — the
+    governor caps what one wall second buys); the cap is wall seconds, default
+    60. Hitting the cap is a normal outcome, reported with how much sim time
+    actually passed — raise `--wall` only with a stated reason.
+
+    `--pause` freezes the world afterwards, so before/after reads don't race a
+    running simulation.
+    """
+    if not args:
+        die("run needs <sim-secs> [--wall S] [--pause]")
+    sim_target, wall, pause_after = float(args[0]), 60.0, False
+    i = 1
+    while i < len(args):
+        if args[i] == "--wall":
+            i += 1
+            wall = float(args[i])
+        elif args[i] == "--pause":
+            pause_after = True
+        else:
+            die(f"run: unknown argument {args[i]!r}")
+        i += 1
+    sim0, start = _elapsed(), _time.monotonic()
+    _set_virtual("paused", False)
+    while True:
+        _time.sleep(1.0)
+        sim = _elapsed() - sim0
+        waited = _time.monotonic() - start
+        if sim >= sim_target or waited >= wall:
+            break
+    if pause_after:
+        _set_virtual("paused", True)
+    line = f"sim +{sim:.1f}s in {waited:.1f}s wall (actual {sim / waited:.1f}x)"
+    if sim < sim_target:
+        line += (
+            f" — wall cap {wall:.0f}s hit before {sim_target:.0f}s sim; "
+            "raise --wall only with a stated reason, or raise `speed` instead"
+        )
+    print(line)
+
+
+def _numeric_leaves(prefix: str, value, out: dict):
+    if isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        out[prefix] = value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            _numeric_leaves(f"{prefix}.{k}", v, out)
+
+
+def cmd_delta(args):
+    """Before -> after over a bounded window: the shape of most live questions.
+
+    "Does killed grow", "do entities leak", "does the queue drain" — none of
+    them need minutes of watching, they need two samples around a short resume.
+    Names are counted when they resolve to a component, flattened to their
+    numeric fields when they are a resource. Windows over 120 s need `--long`
+    and a stated reason; prefer raising `speed` first.
+    """
+    if len(args) < 2:
+        die("delta needs <wall-secs> <Type|Resource>…")
+    wall, long_ok = None, False
+    names = []
+    for a in args:
+        if a == "--long":
+            long_ok = True
+        elif wall is None:
+            try:
+                wall = float(a)
+            except ValueError:
+                die(f"delta: the first argument must be the window in seconds, got {a!r}")
+        else:
+            names.append(a)
+    if wall > 120 and not long_ok:
+        die(
+            f"a {wall:.0f}s window is past the 120s budget for a live check — "
+            "raise `speed` instead, or pass --long with a stated reason"
+        )
+    resources = {short(r): r for r in rpc("world.list_resources")}
+    subjects = []
+    for n in names:
+        if n in resources or "::" in n and n in resources.values():
+            subjects.append((n if n in resources else short(n), "res", resources.get(n, n)))
+        else:
+            path = resolve(n)
+            subjects.append((short(path), "count", path))
+
+    def sample() -> dict:
+        out = {}
+        for label, kind, path in subjects:
+            if kind == "res":
+                _numeric_leaves(
+                    label, rpc("world.get_resources", {"resource": path})["value"], out
+                )
+            else:
+                out[label] = len(query(with_=[path]))
+        return out
+
+    sim0, before = _elapsed(), sample()
+    _set_virtual("paused", False)
+    _time.sleep(wall)
+    sim1, after = _elapsed(), sample()
+    print(f"{wall:.0f}s wall, sim +{sim1 - sim0:.1f}s (actual {(sim1 - sim0) / wall:.1f}x)")
+    for key, v0 in before.items():
+        v1 = after.get(key, v0)
+        d = v1 - v0
+        print(f"{key:<34} {v0:g} -> {v1:g}  ({'+' if d >= 0 else ''}{d:g})")
+
+
 def cmd_event(args):
     if not args:
         die("event needs a type")
@@ -1020,6 +1145,8 @@ COMMANDS = {
     "pause": cmd_pause,
     "resume": cmd_resume,
     "speed": cmd_speed,
+    "run": cmd_run,
+    "delta": cmd_delta,
     "event": cmd_event,
     "msg": cmd_msg,
     "wait": cmd_wait,

@@ -138,6 +138,8 @@ name prints candidates instead of silently returning nothing.
 | `q <Type>… [--with T] [--without T] [--limit N]` | query, entity + values |
 | `res [substr]` / `res get <R> [.path]` / `res set <R> <.path> <json>` | resources |
 | `time` / `pause` / `resume` / `speed <mult>` | drive simulation time |
+| `run <sim-secs> [--wall S] [--pause]` | advance sim time under a wall-clock cap (default 60 s) |
+| `delta <wall-secs> <Type\|Resource>…` | before → after deltas of counts / numeric resource fields over a bounded window |
 | `event <Type> [json]` / `msg <Type> <json>` | trigger an event / write a message |
 | `window` / `cam [x y [zoom]]` / `raise` / `shot [file]` | window, camera, focus, screenshot |
 | `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | synthetic input + UI readback, all in **logical** px |
@@ -232,6 +234,31 @@ Such a governor usually also **caps** the speed by frame rate (there is only so
 much `FixedUpdate` time in a frame), so a requested 100x can silently settle at
 15x. Read the effective value back before concluding that N minutes of
 simulation have passed.
+
+### Measurement budget — a live check is seconds, not minutes
+
+The recurring failure mode: "let it run for a while" turns into 5–10 minutes of
+real waiting, when the question needed a 30-second measurement. Simulated time
+is bought with `speed`, not with wall clock; the wall-clock budget for a live
+check is **~30–60 s**, and going past it wants a stated reason. Two subcommands
+make the bounded version the easy one:
+
+```bash
+$b speed 30; $b run 300              # 300 sim-seconds, capped at 60s wall
+$b run 600 --wall 90 --pause         # explicit cap, freeze world after
+$b delta 30 Telemetry Human CorpseTag
+# 30s wall, sim +142.3s (actual 4.7x)
+# Telemetry.killed              220 -> 260  (+40)
+# Human                       19850 -> 19810  (-40)
+```
+
+`run` targets sim seconds under a hard wall cap (default 60 s) and reports how
+much it actually got; `delta` answers the most common question shape — "does
+this counter grow / drain / leak" — with two samples around a bounded resume,
+for entity counts and numeric resource fields alike. When a question genuinely
+needs many sim-minutes (long-horizon behaviour, rare events), don't watch the
+live app at all: run a seeded headless example (`examples/`) where sim time is
+not bound by the frame budget.
 
 ## 7. Screenshots and the window
 
