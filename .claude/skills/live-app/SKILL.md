@@ -81,12 +81,17 @@ until the port answers and gives up after 180 s with a message that says to chec
 the build.
 
 `wait` covers "the app is up". Being *ready* — assets loaded, world spawned — is
-project-specific: wait for the state to flip or for the project's ready marker in
-the log (see the project appendix), e.g.
+project-specific, and `ready` covers both in one blocking call: it waits for the
+port, then for the project's ready-marker regex (`ready.pattern` in the config)
+to appear in the launch log, failing fast with the log tail when a compile error
+or panic shows up instead:
 
 ```bash
-until grep -q '<ready marker>' $f; do sleep 2; done      # inside a loop is fine
+$b ready $f          # alive after 6.2s: … / ready after 41.3s — panics: 0, ERROR: 0
 ```
+
+Don't hand-write `until grep -q …; do sleep 2; done` loops (or worse, bare
+`sleep`s, which the harness blocks) for what `ready` already does.
 
 Simulated time still costs real time; see §6 before waiting minutes for it.
 
@@ -123,6 +128,8 @@ name prints candidates instead of silently returning nothing.
 | | |
 |---|---|
 | `alive` / `wait [secs]` / `methods` / `types [substr]` | is it up (and which pid), block until it is, `rpc.discover`, registered type paths |
+| `ready <logfile> [secs]` | `wait` + block until the project's ready marker appears in the launch log |
+| `smoke <logfile> [secs]` | `ready` → resume (+ configured speed) → count the configured core types → `shot` |
 | `procs` | every running copy of the app: pid, listening port, start time |
 | `count <Type>…` | entity count per type (strict — a typo is an error, not `0`) |
 | `with <Type> [--without T] [--ids]` | entity ids matching a filter; `--ids` prints bare ids for `$( … )` |
@@ -234,7 +241,16 @@ $b cam 2800 1850 4.5          # frame a spot first (world units, zoom = ortho sc
 $b cam                        # read back where the camera is
 ```
 
-Then `Read` the file. Two failure modes the command handles for you, both of
+`shot` writes two files: the full-resolution capture and a downscaled
+`<name>.small.png` sibling (long edge `shot.small_px`, default 1568 — the size
+past which the API downscales images anyway). **`Read` the small one.** A
+4K/Retina capture is the single most expensive thing a session can Read, and the
+change→shot→look loop re-reads it many times; the small copy shows the same
+frame for a fraction of the tokens. Reach for the original only to zoom into
+pixels, and then crop first (`magick screenshot.png -crop WxH+X+Y …`) instead of
+Reading the whole frame.
+
+Two failure modes the command handles for you, both of
 which read as "the feature is broken" when they happen:
 
 - **An occluded window renders black.** The capture is of the real surface, so
@@ -317,14 +333,14 @@ rather than absolute counts — a live simulation keeps producing events on its 
 ```bash
 b=.claude/skills/live-app/scripts/brp
 f=/private/tmp/.../tasks/<task_id>.output
-$b wait                                          # prints the pid — check it is yours
-echo "panics: $(grep -cE 'panicked|ERROR' $f)"
-$b resume; $b speed 10
-$b count <the project's core types>
-$b shot
+$b smoke $f
 ```
 
-Then `Read` the screenshot and stop the task.
+`smoke` chains the whole ritual: `ready` (port + marker + panic count), resume
+and the configured speed, `count` over `smoke.types` from the config, `shot`.
+Then `Read` the `*.small.png` it printed and stop the task. The manual spelling
+(`wait` → grep panics → `resume`/`speed` → `count` → `shot`) is still there for
+when a step needs different arguments.
 
 ## 11. Project config
 
@@ -334,8 +350,10 @@ Then `Read` the screenshot and stop the task.
 {
   "process": "target/debug/myapp",
   "port": 15703,
-  "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png"},
-  "speed": {"resource": "SimSpeed", "path": ".requested"}
+  "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png", "small_px": 1568},
+  "speed": {"resource": "SimSpeed", "path": ".requested"},
+  "ready": {"pattern": "warmup: done"},
+  "smoke": {"types": ["Pawn", "Carryable"], "speed": 10}
 }
 ```
 

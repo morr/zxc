@@ -40,10 +40,16 @@ paths (`bevy_ui::widget::text::Text`) always work.
   msg <Type> <json-value>        world.write_message
 
   wait [secs]                    poll the port until the app answers (default 180)
+  ready <logfile> [secs]         wait + block until the project's ready marker
+                                 shows up in the launch log (config `ready`)
+  smoke <logfile> [secs]         ready, resume (+speed), count the core types,
+                                 shot — the whole post-launch ritual in one call
   window                         window entity, size, scale_factor
   cam [<x> <y> [zoom]]           read / move the 2d camera (world units)
   raise                          bring *our* app window to the front (macOS)
-  shot [file]                    raise, take a screenshot, wait for the file
+  shot [file]                    raise, take a screenshot, wait for the file;
+                                 also writes a downscaled `*.small.png` — Read
+                                 that one, the original is for pixel-peeping
   hover <x> <y>                  move the cursor (logical px)
   click <x> <y>                  hover + press + release (logical px)
   ui-at <x> <y>                  ui nodes under a logical-px point
@@ -68,9 +74,15 @@ need instead of guessing.
     "port": 15703,                           // the agent's own BRP port; the
                                              //   user's plain run keeps 15702
     "shot": {"event": "TakeScreenshotEvent", // app-side trigger, and where it
-             "path": "screenshot.png"},      //   writes (relative to the root)
+             "path": "screenshot.png",       //   writes (relative to the root)
+             "small_px": 1568},              // long edge of the Read-sized copy
+                                             //   (default 1568; 0 disables)
     "speed": {"resource": "SimSpeed",        // when the app governs
-              "path": ".requested"}          //   Time<Virtual> itself
+              "path": ".requested"},         //   Time<Virtual> itself
+    "ready": {"pattern": "warmup: done"},    // regex in the launch log that
+                                             //   means "world loaded and live"
+    "smoke": {"types": ["Human", "Demon"],   // what `smoke` counts,
+              "speed": 10}                   //   and the speed it sets
   }
 """
 
@@ -325,14 +337,7 @@ def probe() -> str | None:
         conn.close()
 
 
-def cmd_wait(args):
-    """Block until the app answers, instead of sleeping a guessed number of seconds.
-
-    A launch is "build (minutes, or seconds when warm) + asset load", and no
-    fixed sleep covers both — guessing short produced connection-refused
-    cascades where every later call in the same command died too.
-    """
-    budget = float(args[0]) if args else 180.0
+def _wait_port(budget: float):
     start = _time.monotonic()
     while True:
         info = probe()
@@ -345,6 +350,90 @@ def cmd_wait(args):
                 f"nothing on {url()} after {budget:.0f}s — build failed, or app not launched?"
             )
         _time.sleep(1.0)
+
+
+def cmd_wait(args):
+    """Block until the app answers, instead of sleeping a guessed number of seconds.
+
+    A launch is "build (minutes, or seconds when warm) + asset load", and no
+    fixed sleep covers both — guessing short produced connection-refused
+    cascades where every later call in the same command died too.
+    """
+    _wait_port(float(args[0]) if args else 180.0)
+
+
+def _tail(path: pathlib.Path, n: int = 15) -> str:
+    try:
+        return "\n".join(path.read_text(errors="replace").splitlines()[-n:])
+    except OSError as err:
+        return f"(cannot read {path}: {err})"
+
+
+def cmd_ready(args):
+    """Port answering + the project's ready marker in the launch log, one call.
+
+    `wait` proves the HTTP server is up; the world behind it can still be
+    loading assets and filling navmeshes for minutes after that. The marker
+    regex lives in the project config (`ready.pattern`), the log is the launch
+    task's output file. This replaces the hand-written
+    `until grep -q …; do sleep 2; done` loops — and the bare `sleep`s between
+    calls, which the harness blocks anyway.
+
+    Fails fast when the log shows a compile error or a panic instead of the
+    marker, and prints the log tail so the reason is in the same reply.
+    """
+    logfile, budget = None, 300.0
+    for a in args:
+        if re.fullmatch(r"\d+(\.\d+)?", a):
+            budget = float(a)
+        else:
+            logfile = pathlib.Path(a)
+    if logfile is None:
+        die("ready needs the launch log: brp ready /…/tasks/<task_id>.output [secs]")
+    pattern = need_config("ready", "needed to know when this app counts as loaded").get(
+        "pattern"
+    ) or die("`ready` in the config has no `pattern`")
+    start = _time.monotonic()
+    _wait_port(budget)
+    while True:
+        text = logfile.read_text(errors="replace") if logfile.exists() else ""
+        if re.search(pattern, text):
+            panics = text.count("panicked")
+            errors = len(re.findall(r"\bERROR\b", text))
+            print(
+                f"ready after {_time.monotonic() - start:.1f}s "
+                f"— panics: {panics}, ERROR: {errors}"
+            )
+            if panics or errors:
+                print(_tail(logfile))
+            return
+        if re.search(r"panicked|error\[E", text):
+            die(f"launch failed before the ready marker; log tail:\n{_tail(logfile)}")
+        if _time.monotonic() - start >= budget:
+            die(
+                f"no /{pattern}/ in {logfile} after {budget:.0f}s; log tail:\n"
+                f"{_tail(logfile)}"
+            )
+        _time.sleep(2.0)
+
+
+def cmd_smoke(args):
+    """The whole post-launch ritual in one call.
+
+    ready (port + marker + panic count) → resume, set the configured speed →
+    count the configured core types → shot. One reply instead of six commands
+    retyped every session; end by Reading the `*.small.png` the shot printed.
+    """
+    cmd_ready(args)
+    smoke = config()[1].get("smoke", {})
+    cmd_resume([])
+    if smoke.get("speed") is not None:
+        cmd_speed([str(smoke["speed"])])
+    if smoke.get("types"):
+        cmd_count(smoke["types"])
+    else:
+        print("(no `smoke.types` in the config — nothing counted)")
+    cmd_shot([])
 
 
 def cmd_methods(args):
@@ -745,9 +834,35 @@ def cmd_shot(args):
         current = path.stat().st_size
         if current == size:
             print(f"{path} {size} bytes")
+            _small_copy(path, shot)
             return
         size = current
     die(f"{path} did not change within 30s — is `{shot['event']}` wired to a screenshot?")
+
+
+def _small_copy(path: pathlib.Path, shot: dict):
+    """Downscaled sibling of the screenshot, sized for a model to Read.
+
+    A 3840×2160 Retina capture is by far the most expensive single thing a
+    session reads, and it gets re-read on every change→shot→look iteration —
+    while anything past ~1568 px on the long edge is downscaled again on the
+    API side anyway. So every shot also writes `<name>.small.png` at that size;
+    Read that one, and keep the original only for zooming into pixels with
+    `magick -crop`.
+    """
+    limit = shot.get("small_px", 1568)
+    if not limit:
+        return
+    small = path.with_name(f"{path.stem}.small{path.suffix}")
+    if sys.platform == "darwin":
+        resize = ["sips", "-Z", str(limit), str(path), "--out", str(small)]
+    else:
+        resize = ["magick", str(path), "-resize", f"{limit}x{limit}", str(small)]
+    result = subprocess.run(resize, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"(no small copy: {' '.join(resize[:1])} failed: {result.stderr.strip()[:120]})")
+        return
+    print(f"{small} {small.stat().st_size} bytes — Read this one, not the full-size png")
 
 
 def _cursor(entity, res, x, y):
@@ -908,6 +1023,8 @@ COMMANDS = {
     "event": cmd_event,
     "msg": cmd_msg,
     "wait": cmd_wait,
+    "ready": cmd_ready,
+    "smoke": cmd_smoke,
     "window": cmd_window,
     "cam": cmd_cam,
     "raise": cmd_raise,
