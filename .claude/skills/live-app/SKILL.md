@@ -319,15 +319,18 @@ way:
   quietly shipped every frame to an external analyzer for hours. If the frame
   did not arrive, say so; a numeric check (`magick identify -format %[fx:mean]`)
   or a crop re-Read is cheaper than believing a description you cannot see.
-- **An external image-analysis tool is a last resort, not a workaround.**
-  Uploading a frame to a hosted vision service publishes it to a third party,
-  costs a round-trip per frame, and its output still needs verifying against
-  the pixels (that same hunt was told about "red/cyan route stripes" that do
-  not exist in the app, and re-derived the truth from a histogram). If you
-  must use one, say so first.
-- **If images genuinely do not reach you, stop and tell the user.** The user
-  can switch the model or take the judging half themselves; either beats a
-  quiet substitute nobody vetted.
+- **Use the harness's vision path deliberately.** Some harnesses attach the
+  image on `Read`; others (ZCode) return a hosted link and expect the
+  built-in vision tool (`analyze_image` on that link) to do the looking — the
+  built-in is the sanctioned path there, not a workaround. What *is* a
+  workaround: silently shipping frames to some other hosted analyzer because
+  reading "didn't work" — that publishes every frame to a service nobody
+  vetted. Know which tool looked at the frame, and verify surprising claims
+  against the pixels (a crop re-Read, or `magick identify -format %[fx:...]`);
+  one hunt was told about "red/cyan route stripes" that do not exist in the
+  app, and only a histogram caught it.
+- **If no image reaches you at all, say so.** The user can switch the model
+  or take the judging half themselves; that beats a quiet substitute.
 
 ## 8. Synthetic input
 
