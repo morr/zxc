@@ -57,6 +57,17 @@ paths (`bevy_ui::widget::text::Text`) always work.
   shot [file]                    raise, take a screenshot, wait for the file;
                                  also writes a downscaled `*.small.png` — Read
                                  that one, the original is for pixel-peeping
+  shot-at <x> <y> [zoom] [file] [--scale N]
+                                 offscreen shot framed at world coordinates —
+                                 works with a locked/occluded window (config
+                                 `offscreen`)
+  layers [substr]                the map's layers, top of the z-stack first
+                                 (config `layers.marker` — not a Mesh2d dump)
+  hide <name> | show <name>      layer elimination by name: exact name or every
+                                 substring match (`road_` hides the family)
+  probe <x> <y> [radius]         what the map draws at a point: layers over it,
+                                 covering triangles, nearest vertices (config
+                                 `probe`) — one call instead of hide-and-reshoot
   hover <x> <y>                  move the cursor (logical px)
   click <x> <y>                  hover + press + release (logical px)
   ui-at <x> <y>                  ui nodes under a logical-px point
@@ -89,7 +100,14 @@ need instead of guessing.
     "ready": {"pattern": "warmup: done"},    // regex in the launch log that
                                              //   means "world loaded and live"
     "smoke": {"types": ["Human", "Demon"],   // what `smoke` counts,
-              "speed": 10}                   //   and the speed it sets
+              "speed": 10},                  //   and the speed it sets
+    "offscreen": {"event": "OffscreenShotEvent",   // renders into a texture,
+                  "path": "offscreen.png",         // not the window surface
+                  "size": [1568, 980]},            // frame size for --scale
+    "layers": {"marker": "MapLayer"},        // component every layer entity
+                                             //   carries, for layers/hide/show
+    "probe": {"event": "ProbeLayersEvent",   // point probe -> report resource
+              "resource": "LayerProbe"}
   }
 """
 
@@ -1083,6 +1101,161 @@ def cmd_texts(args):
         print(f"  {row['entity']} {fmt(row['components'][TEXT])[:120]}")
 
 
+# ---------------------------------------------------------------- map layers
+
+VISIBILITY = "bevy_camera::visibility::Visibility"
+
+
+def _layer_rows():
+    """(entity, name, z, hidden) per map layer, top of the z-stack first.
+
+    Which entities are "layers" is the project's call — the config's
+    `layers.marker` names a marker component every layer entity carries, so a
+    `Mesh2d` dump (which in a tiled or wooded world matches tens of thousands
+    of entities) is never needed to answer "which layer draws this".
+    """
+    cfg = need_config("layers", "needed to know which marker the layer entities carry")
+    marker = resolve(cfg["marker"])
+    # resolve against the live registry: the registered path of Name moved
+    # between bevy versions (bevy_ecs vs bevy_core), and hardcoding it broke
+    name = resolve("Name")
+    rows = query([name, TRANSFORM, VISIBILITY], with_=[marker])
+    out = []
+    for row in rows:
+        c = row["components"]
+        layer = c[name] if isinstance(c[name], str) else str(c[name].get("name", "?"))
+        out.append(
+            (row["entity"], layer, c[TRANSFORM]["translation"][2], c[VISIBILITY] == "Hidden")
+        )
+    out.sort(key=lambda r: -r[2])
+    return out
+
+
+def cmd_layers(args):
+    """Every map layer, top of the z-stack first — the id table for `hide`/`show`.
+
+    This replaces the `q Mesh2d Name --limit 17000 | grep` dump: the marker
+    query returns the map's merged-mesh layers and nothing else.
+    """
+    rows = _layer_rows()
+    needle = args[0].lower() if args else ""
+    hits = [r for r in rows if needle in r[1].lower()]
+    print(f"{len(hits)} of {len(rows)} map layers")
+    for entity, name, z, hidden in hits:
+        print(f"  {entity}  z={z:7.3f}  {name}{'  (hidden)' if hidden else ''}")
+
+
+def _set_layer_visibility(args, state, verb):
+    if not args:
+        die(f"{verb} needs a layer name — see `layers`")
+    needle = args[0].lower()
+    rows = _layer_rows()
+    # an exact name wins; otherwise every substring match (so `road_` hides the
+    # whole family) — each hit is printed, nothing hides silently
+    matches = [r for r in rows if needle in r[1].lower()]
+    exact = [r for r in matches if r[1].lower() == needle]
+    targets = exact or matches
+    if not targets:
+        die(f"no map layer matches `{args[0]}` — see `layers`")
+    for entity, name, *_ in targets:
+        rpc(
+            "world.insert_components",
+            {"entity": entity, "components": {VISIBILITY: state}},
+        )
+        print(f"{name} ({entity}) -> {state}")
+
+
+def cmd_hide(args):
+    """Hide map layer(s) by name — elimination without hand-typing Visibility inserts.
+
+    Layers whose visibility a zoom-LOD system rewrites every frame (paint
+    bands, tree crowns) come back on the next frame — for those, change the
+    style toggle or the zoom instead.
+    """
+    _set_layer_visibility(args, "Hidden", "hide")
+
+
+def cmd_show(args):
+    """Show map layer(s) by name again (or just restart — the world rebuilds)."""
+    _set_layer_visibility(args, "Visible", "show")
+
+
+def cmd_probe(args):
+    """What the map draws at a point: layers over it, top first, with geometry.
+
+    `probe <x> <y> [radius]` triggers the project's probe event (config
+    `probe.event`) and prints the report resource (`probe.resource`) — which
+    layers cover the point, how many triangles, the nearest vertices within
+    the radius (default 2 m). One call answers "which layer draws this glitch"
+    that hide-and-reshoot answers in a dozen.
+    """
+    if len(args) < 2:
+        die("probe needs <x> <y> [radius] in world units")
+    cfg = need_config("probe", "needed to reach the app's layer probe")
+    event = {
+        "at": [float(args[0]), float(args[1])],
+        "radius": float(args[2]) if len(args) > 2 else 2.0,
+    }
+    # the observer runs inline inside world.trigger_event, so the report is
+    # already written when the call returns — no sleep, no polling
+    rpc("world.trigger_event", {"event": resolve(cfg["event"]), "value": event})
+    value = rpc("world.get_resources", {"resource": resolve(cfg["resource"])})["value"]
+    text = value.get("report", value) if isinstance(value, dict) else value
+    print(text if text else "probe returned an empty report — has the world spawned?")
+
+
+def cmd_shot_at(args):
+    """Offscreen shot framed at world coordinates — `shot-at <x> <y> [zoom] [file]`.
+
+    Wraps the whole offscreen ritual: delete the stale png, send the project's
+    offscreen event with `at`/`zoom`/`size`, wait for the file to settle (not
+    merely to exist), and write the Read-sized `.small.png` beside it. The
+    window can be locked, occluded or asleep — this renders into a texture and
+    never asks the window server for anything. `--scale N` enlarges the frame
+    (same view, sharper pixels).
+    """
+    cfg = need_config("offscreen", "needed to frame a shot away from the window")
+    if len(args) < 2:
+        die("shot-at needs <x> <y> [zoom] [file] in world units")
+    scale, rest = 1.0, []
+    i = 0
+    while i < len(args):
+        if args[i] == "--scale":
+            if i + 1 >= len(args):
+                die("--scale needs a number")
+            scale = float(args[i + 1])
+            i += 2
+            continue
+        rest.append(args[i])
+        i += 1
+    x, y = float(rest[0]), float(rest[1])
+    zoom = float(rest[2]) if len(rest) > 2 else None
+    path = pathlib.Path(rest[3]) if len(rest) > 3 else pathlib.Path(cfg.get("path", "offscreen.png"))
+    event = {"at": [x, y], "path": str(path)}
+    if zoom is not None:
+        event["zoom"] = zoom
+    if scale != 1.0:
+        base = cfg.get("size", [1568, 980])
+        event["size"] = [round(base[0] * scale), round(base[1] * scale)]
+    if path.exists():
+        path.unlink()  # a stale png would pass the settle check below
+    rpc("world.trigger_event", {"event": resolve(cfg["event"]), "value": event})
+    deadline = _time.monotonic() + 30.0
+    size = -1
+    while _time.monotonic() < deadline:
+        _time.sleep(0.4)
+        if not path.exists():
+            continue
+        current = path.stat().st_size
+        if current == size and current > 0:
+            tail = f" zoom {zoom}" if zoom is not None else ""
+            print(f"{path} {current} bytes (offscreen at {x:.0f},{y:.0f}{tail})")
+            _small_copy(path, {"small_px": config()[1].get("shot", {}).get("small_px", 1568)})
+            return
+        size = current
+    die(f"{path} did not settle within 30s — is the offscreen event wired?")
+
+
 # ------------------------------------------------------------------- world edits
 
 
@@ -1157,6 +1330,11 @@ COMMANDS = {
     "raise": cmd_raise,
     "procs": cmd_procs,
     "shot": cmd_shot,
+    "shot-at": cmd_shot_at,
+    "layers": cmd_layers,
+    "hide": cmd_hide,
+    "show": cmd_show,
+    "probe": cmd_probe,
     "hover": cmd_hover,
     "click": cmd_click,
     "ui-at": cmd_ui_at,

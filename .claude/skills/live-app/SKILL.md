@@ -142,6 +142,9 @@ name prints candidates instead of silently returning nothing.
 | `delta <wall-secs> <Type\|Resource>…` | before → after deltas of counts / numeric resource fields over a bounded window |
 | `event <Type> [json]` / `msg <Type> <json>` | trigger an event / write a message |
 | `window` / `cam [x y [zoom]]` / `raise` / `shot [file]` | window, camera, focus, screenshot |
+| `shot-at <x> <y> [zoom] [file] [--scale N]` | offscreen shot framed at world coordinates — the window may be locked or occluded (config `offscreen`) |
+| `layers [substr]` / `hide <name>` / `show <name>` | the app's layers via a marker component (config `layers.marker`) — listing and elimination by name, no entity dump |
+| `probe <x> <y> [radius]` | what the app draws at a point — the project's own probe event + report resource (config `probe`) |
 | `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | synthetic input + UI readback, all in **logical** px |
 | `spawn <json>` / `despawn <e>` / `insert <e> <json>` / `remove <e> <Type>…` | world edits |
 | `quit` | `AppExit::Success` |
@@ -301,6 +304,30 @@ magick identify -format "mean brightness: %[fx:mean]\n" screenshot.png
 
 Beware a camera controller that smooths or clamps: after `cam`, read it back if
 the framing looks wrong — the app may have pulled the camera somewhere else.
+
+### Who reads the png — you do, with `Read`
+
+The intended loop is `Read` on the small copy: the frame arrives in the
+conversation, and the picture — not a description of it — is what gets judged.
+Work from it directly: small copy for the overall frame, `magick -crop` on the
+full-size png for detail. Two rules learned from sessions that went the other
+way:
+
+- **Check what your `Read` actually returned before building on it.** Some
+  harnesses attach the image; others return a hosted link and no image at all —
+  a past hunt concluded "reading images is impossible" from exactly that and
+  quietly shipped every frame to an external analyzer for hours. If the frame
+  did not arrive, say so; a numeric check (`magick identify -format %[fx:mean]`)
+  or a crop re-Read is cheaper than believing a description you cannot see.
+- **An external image-analysis tool is a last resort, not a workaround.**
+  Uploading a frame to a hosted vision service publishes it to a third party,
+  costs a round-trip per frame, and its output still needs verifying against
+  the pixels (that same hunt was told about "red/cyan route stripes" that do
+  not exist in the app, and re-derived the truth from a histogram). If you
+  must use one, say so first.
+- **If images genuinely do not reach you, stop and tell the user.** The user
+  can switch the model or take the judging half themselves; either beats a
+  quiet substitute nobody vetted.
 
 ## 8. Synthetic input
 
