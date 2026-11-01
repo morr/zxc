@@ -68,7 +68,8 @@ paths (`bevy_ui::widget::text::Text`) always work.
   probe <x> <y> [radius]         what the map draws at a point: layers over it,
                                  covering triangles, nearest vertices (config
                                  `probe`) — one call instead of hide-and-reshoot
-  hover <x> <y>                  move the cursor (logical px)
+  hover <x> <y> | off           move the cursor (logical px); `off` hands it
+                                 back to the real mouse
   click <x> <y>                  hover + press + release (logical px)
   ui-at <x> <y>                  ui nodes under a logical-px point
   texts [substr]                 all bevy_ui Text values
@@ -804,6 +805,9 @@ WINDOW = "bevy_window::window::Window"
 #     polling `just_pressed` sees.
 # Sending only the first leaves `just_pressed` false forever — the exact reason
 # earlier click attempts over BRP looked like they did nothing.
+# The cursor *position* that `Window::cursor_position()` readers poll is a
+# third, separate channel — the app's `VirtualCursor` resource; `_cursor`
+# explains why the `Window` field write is only a fallback.
 WINDOW_EVENT = "bevy_window::event::WindowEvent"
 CURSOR_MOVED = "bevy_window::event::CursorMoved"
 MOUSE_BUTTON_INPUT = "bevy_input::mouse::MouseButtonInput"
@@ -1011,13 +1015,27 @@ def _small_copy(path: pathlib.Path, shot: dict):
 def _cursor(entity, res, x, y):
     """All three halves of a cursor move (see the channel note above).
 
-    `Window.internal.physical_cursor_position` is the third one: it is what
-    `Window::cursor_position()` returns, so a system asking the window where
-    the pointer is would otherwise still see the stale position.
+    The third half — what position *readers* see — is the app's
+    `VirtualCursor` resource when it has one (qwe): `zoom_to_cursor`,
+    `drag_pan` and the point inspector poll it ahead of
+    `Window::cursor_position()`. The alternative, writing
+    `Window.internal.physical_cursor_position`, makes `bevy_winit` treat the
+    change as a programmatic request and warp the *real* cursor to the same
+    spot — exactly what the virtual mouse exists to avoid — so it stays a
+    fallback for apps without the resource.
     """
     moved = {"window": entity, "position": [x, y], "delta": None}
     rpc("world.write_message", {"message": WINDOW_EVENT, "value": {"CursorMoved": moved}})
     rpc("world.write_message", {"message": CURSOR_MOVED, "value": moved})
+    if any(p.rsplit("::", 1)[-1] == "VirtualCursor" for p in registry()):
+        rpc(
+            "world.insert_resources",
+            {
+                "resource": resolve("VirtualCursor"),
+                "value": {"active": True, "pos": [x, y]},
+            },
+        )
+        return
     sf = res["scale_factor"]
     rpc(
         "world.mutate_components",
@@ -1031,8 +1049,18 @@ def _cursor(entity, res, x, y):
 
 
 def cmd_hover(args):
+    if args and args[0] == "off":
+        rpc(
+            "world.insert_resources",
+            {
+                "resource": resolve("VirtualCursor"),
+                "value": {"active": False, "pos": [0.0, 0.0]},
+            },
+        )
+        print("hover off — the real mouse is back in charge")
+        return
     if len(args) < 2:
-        die("hover needs <x> <y> in logical px")
+        die("hover needs <x> <y> in logical px, or `off`")
     entity, res = window_info()
     x, y = float(args[0]), float(args[1])
     _cursor(entity, res, x, y)

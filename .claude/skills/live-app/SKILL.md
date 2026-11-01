@@ -355,10 +355,14 @@ mouse input on two independent channels, and neither derives the other.
   messages are what `bevy_input` folds into `ButtonInput<MouseButton>` — this is
   what a system polling `just_pressed` sees.
 
-`brp click` writes both, plus `Window.internal.physical_cursor_position` so
-`Window::cursor_position()` agrees. Sending only `WindowEvent` — the pattern in
-Bevy's own `examples/remote/integration_test.rs` — clicks UI buttons but leaves
-`just_pressed` false forever, which reads as "the click did nothing".
+`brp click` writes both, plus the cursor *position* for
+`Window::cursor_position()` readers: the app's `VirtualCursor` resource when it
+has one (`_cursor` in the script explains the lookup), and only otherwise
+`Window.internal.physical_cursor_position` — which `bevy_winit` treats as a
+programmatic request and warps the **real** cursor to. Sending only
+`WindowEvent` — the pattern in Bevy's own `examples/remote/integration_test.rs`
+— clicks UI buttons but leaves `just_pressed` false forever, which reads as
+"the click did nothing".
 
 A UI text node is often the cheapest telemetry the app already computes: read it
 with `texts <substr>` instead of recomputing the same number over BRP.
