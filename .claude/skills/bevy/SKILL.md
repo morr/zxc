@@ -1,31 +1,39 @@
 ---
 name: bevy
-description: Use when writing or debugging Bevy code in this repo — components, systems, observers/events, queries, state tags, UI nodes, plugin wiring. Covers Bevy 0.19 API facts that pre-0.19 training data gets wrong, and this project's ECS conventions.
+description: Use when writing or debugging Bevy code — components, systems, observers/events, queries, state tags, UI nodes, plugin wiring. Covers 0.19/0.20 API facts that training data gets wrong (zxc pins 0.19, qwe pins 0.20), and this project's ECS conventions.
 ---
 
-# Bevy 0.19 in this project
+# Bevy — the version this project pins
 
-This repo pins **Bevy 0.19** (`Cargo.toml`), edition 2024, nightly toolchain.
-Most model priors come from 0.12–0.16 and are wrong here. Check an API against
-ground truth before writing it.
+This skill is shared by two checkouts that pin **different** Bevy versions:
+**zxc — 0.19**, **qwe — 0.20**. `Cargo.toml` of the repo you are in decides
+which facts below are ground truth; where they differ, the divergence is marked
+inline. Both run edition 2024 on nightly. Most model priors come from 0.12–0.16
+and are wrong in both — check an API against ground truth before writing it.
 
 ## Ground truth, in order of cost
 
 1. **Local registry examples** — authoritative, compile against the exact version:
    ```
-   ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy-0.19.0/examples/
+   ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy-0.19.1/examples/   # zxc
+   ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy-0.20.1/examples/   # qwe
    ```
    `examples/ecs/observers.rs`, `ecs/message.rs`, `ecs/observer_propagation.rs`,
    `ecs/relationships.rs`, `ui/*` answer most questions faster than the web.
-   `bevy-0.18.0` is also unpacked — diff the two to see what a release changed.
-2. **This repo** — `rg` for an existing usage. If ZXC already does it, copy that shape.
-3. **Migration guides** — `https://bevy.org/learn/migration-guides/0-18-to-0-19/`
-   (swap the version numbers in the URL for older hops; release notes live at
-   `https://bevy.org/news/bevy-0-19/`). Use when you need *why* something moved.
+   In 0.20 the `bevy-0.20.1` package is a facade — its crates unpack separately
+   (`bevy_ecs-0.20.1`, `bevy_ui-0.20.1`, …), so source greps go there; the path
+   `bevy-0.20.1/crates/` does not exist in the published package.
+   `bevy-0.19.1` is also unpacked — diff against 0.20.1 to see what a release changed.
+2. **This repo** — `rg` for an existing usage. If this checkout already does it,
+   copy that shape.
+3. **Migration guides** — `https://bevy.org/learn/migration-guides/0-19-to-0-20/`
+   for qwe, `0-18-to-0-19` for zxc (swap the version numbers in the URL for any
+   hop; release notes live at `https://bevy.org/news/bevy-0-20/`). Use when you
+   need *why* something moved.
 
 Never cite an API from memory when the answer is one `rg` away in the registry.
 
-## 0.19 facts that get written wrong
+## Facts that get written wrong
 
 **Events are three different things.** Pick deliberately — the `Event` vs
 `EntityEvent` rule is in `references/ecs_patterns.md` § 3.
@@ -41,7 +49,9 @@ Never cite an API from memory when the answer is one `rg` away in the registry.
   `On::target()`**.
 - `EntityEvent` needs a target field: named `entity`, the only field of a tuple
   struct, or `#[event_target]`. Unit structs are rejected.
-- Lifecycle observers take two params: `On<Add, Mine>`, `On<Remove, Mine>`.
+- Lifecycle observers: **0.19 (zxc)** takes two params — `On<Add, Mine>`,
+  `On<Remove, Mine>`; **0.20 (qwe)** moved the bundle generic into the event
+  type — `On<Add<Mine>>`, `On<Remove<Mine>>` (qwe usage: `src/spatial.rs`).
 - Propagation is opt-in: `#[entity_event(propagate, auto_propagate)]`, toggled
   per-trigger with `ev.propagate(false)`.
 - `EventWriter` / `EventReader` / `add_event` / `.send()` **do not exist**.
@@ -115,7 +125,30 @@ instead of SipHash, and the difference is worth knowing rather than guessing at:
   check that the code does not *depend* on iteration order; if it does, that is a bug
   under `std` too, and the fix is a sort, not a hasher.
 
-For the full sweep see `references/api_0_19.md`.
+## 0.20 deltas — what 0.19 muscle memory writes wrong (qwe)
+
+Full cheat sheet in `references/api_0_20.md`. The ones that bite most:
+
+- **Flat pointer events**: `Pointer<Click>` → `PointerClick` (and `PointerPress`,
+  `PointerOver`, …); fields are direct, `pointer.position` is a plain `Vec2`.
+  qwe usage: `src/ui/speed.rs`.
+- **WESL shaders**: `.wgsl` → `.wesl` (imports end with `;`). qwe's
+  `assets/shaders/` is migrated — copy its shapes.
+- **Tonemapping** moved to `bevy_render::view` (BRP component keys changed);
+  `Tonemapping::None` is a full passthrough now, `Linear` keeps grading/dither.
+- **Lifecycle events** (above): `On<Add<C>>`, not `On<Add, C>`.
+- `NextState::set_if_neq` → `set_if_different`; `FontSource::sans_serif()` is a
+  const fn now, not a variant.
+- Default text font size is `FontSize::Rem(1.)` — text scales with `RemSize`
+  unless pinned to `Px`; `Val::Em` / `Val::Rem` exist.
+- `ui::widget::Button` and `Interaction` are deprecated — feathers `Button`
+  with `Hovered`/`Pressed`.
+- Exclusive systems unified: `&mut World` is a normal `SystemParam`, place it
+  anywhere in the parameter list.
+- `despawn_all` — bulk despawn (~1.7×) instead of a loop of single despawns.
+
+For the full sweeps see `references/api_0_19.md` (0.19, zxc) and
+`references/api_0_20.md` (0.20, qwe).
 
 ## This project's conventions
 
@@ -161,7 +194,8 @@ don't hand-roll a `cargo run` + BRP session.
 
 ## References
 
-- `references/api_0_19.md` — 0.19 breaking-change cheat sheet, grouped by area
+- `references/api_0_19.md` — 0.19 breaking-change cheat sheet (zxc), grouped by area
+- `references/api_0_20.md` — 0.19→0.20 breaking-change cheat sheet (qwe), grouped by area
 - `references/project_structure.md` — real ZXC layout, plugin wiring, prelude rules
 - `references/ecs_patterns.md` — the patterns this codebase actually uses
 - `references/ui_development.md` — bevy_ui node/marker idiom + egui debug panels
