@@ -88,6 +88,33 @@ variant; guard world input against UI with `Res<HoverMap>`; observer
 transitions are handled in `OnEnter`/`OnExit`, never mirrored with a custom
 event.
 
+**`HashMap` / `HashSet`: reach for `bevy::platform::collections`, not `std`.** Same
+`hashbrown` underneath, but the hasher is `foldhash` behind bevy's `FixedHasher`
+instead of SipHash, and the difference is worth knowing rather than guessing at:
+
+- **It is faster where a map is filled in bulk** — roughly 2× on the insert-heavy
+  path. Measured in qwe (release, Tula): swapping the one `HashMap` inside the map's
+  uniform grid index took ~100 ms off a world load (tree planting 286 → 246 ms, door
+  generation 62 → 40, the lot paving 116 → 98, the road layer 89 → 80), and the seven
+  keyed maps beside it another ~45 (trees to 206, roads to 76). A city-wide index is tens
+  of thousands of inserts, and there the hash *is* the price of the index.
+- **It is more deterministic, not less** — the trap runs the other way round. `std`'s
+  `RandomState` is seeded **per process**, so a `std` map iterated for its values hands
+  out a different order every launch; `FixedHasher` is a fixed seed, so its order is
+  stable across runs (still unspecified, still not to be relied on — but no longer a
+  fresh roll per process). A codebase with replays should treat a `std::collections`
+  map in world-building code as the suspicious one.
+- **An `IVec2`, an `Entity`, a tile index has no use for a DoS-resistant hash.** SipHash
+  earns its keep on keys an attacker chooses — request paths, user strings. Nothing
+  inside a world build is that.
+- **Where `std` is still right**: a type serde deserializes into (`#[derive(Deserialize)]`
+  over `HashMap<String, String>`), or any API that hands you a `std` map back. Swapping
+  those buys nothing and costs a type mismatch at the seam.
+- **The swap is one import line** — `use bevy::platform::collections::HashMap;` — and the
+  API is `std`'s: `new`, `entry().or_default()`, `&map` iteration. Before making it,
+  check that the code does not *depend* on iteration order; if it does, that is a bug
+  under `std` too, and the fix is a sort, not a hasher.
+
 For the full sweep see `references/api_0_19.md`.
 
 ## This project's conventions
