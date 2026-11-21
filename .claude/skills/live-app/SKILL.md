@@ -90,6 +90,11 @@ or panic shows up instead:
 $b ready $f          # alive after 6.2s: … / ready after 41.3s — panics: 0, ERROR: 0
 ```
 
+In a **reload or city-switch series** the same launch log already holds the
+previous world's marker, and plain `ready` returns the instant it is called.
+`ready --next $f` waits for one marker more than the log held when the call
+started — the one the reload is about to produce.
+
 Don't hand-write `until grep -q …; do sleep 2; done` loops (or worse, bare
 `sleep`s, which the harness blocks) for what `ready` already does.
 
@@ -128,7 +133,7 @@ name prints candidates instead of silently returning nothing.
 | | |
 |---|---|
 | `alive` / `wait [secs]` / `methods` / `types [substr]` | is it up (and which pid), block until it is, `rpc.discover`, registered type paths |
-| `ready <logfile> [secs]` | `wait` + block until the project's ready marker appears in the launch log |
+| `ready <logfile> [secs] [--next]` | `wait` + block until the project's ready marker appears in the launch log; `--next` waits for one more than the log already holds (reload series reuse one log) |
 | `smoke <logfile> [secs]` | `ready` → resume (+ configured speed) → count the configured core types → `shot` |
 | `procs` | every running copy of the app: pid, listening port, start time |
 | `count <Type>…` | entity count per type (strict — a typo is an error, not `0`) |
@@ -145,7 +150,7 @@ name prints candidates instead of silently returning nothing.
 | `shot-at <x> <y> [zoom] [file] [--scale N]` | offscreen shot framed at world coordinates — the window may be locked or occluded (config `offscreen`) |
 | `layers [substr]` / `hide <name>` / `show <name>` | the app's layers via a marker component (config `layers.marker`) — listing and elimination by name, no entity dump |
 | `probe <x> <y> [radius]` | what the app draws at a point — the project's own probe event + report resource (config `probe`) |
-| `hover <x> <y>` / `click <x> <y>` / `ui-at <x> <y>` / `texts [substr]` | synthetic input + UI readback, all in **logical** px |
+| `hover <x> <y>` / `click <x> <y>` / `key <name>` / `ui-at <x> <y>` / `texts [substr]` | synthetic input + UI readback, all in **logical** px; `key` presses a hotkey through the app's virtual-key resource, when it has one |
 | `spawn <json>` / `despawn <e>` / `insert <e> <json>` / `remove <e> <Type>…` | world edits |
 | `quit` | `AppExit::Success` |
 | `raw <method> [params-json]` | escape hatch, prints the raw JSON-RPC response |
@@ -193,8 +198,12 @@ Consequences worth knowing:
 $b res get RootConfig .feedable            # dot path into the value
 $b res set RootConfig .feedable.food_consumption_per_day 4.0
 $b res set City . '"Tula"'                 # `.` replaces the WHOLE resource
+$b res set City '"Tula"'                   # same write, path omitted
 $b res set DebugDoors .0 true              # tuple struct field
 ```
+
+A newtype resource prints its inner value bare — `res get SimTick` answers
+`1449`, no JSON unwrapping. The `.0` path form is for `res set` on them.
 
 Values are JSON, so a unit-enum variant is a *quoted string* (`'"Tula"'`), and
 the shell quoting has to survive that. Path `.` (or `''`) means the whole
@@ -267,6 +276,8 @@ not bound by the frame budget.
 
 ```bash
 $b shot                       # raise the window, trigger, wait for the file
+$b shot /tmp/frame.png        # custom target — handed to the app inside the
+                              #   event (`shot.path_field`), absolute
 $b cam 2800 1850 4.5          # frame a spot first (world units, zoom = ortho scale)
 $b cam                        # read back where the camera is
 ```
@@ -411,7 +422,7 @@ when a step needs different arguments.
 {
   "process": "target/debug/myapp",
   "port": 15703,
-  "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png", "small_px": 1568},
+  "shot": {"event": "TakeScreenshotEvent", "path": "screenshot.png", "path_field": "path", "small_px": 1568},
   "speed": {"resource": "SimSpeed", "path": ".requested"},
   "ready": {"pattern": "warmup: done"},
   "smoke": {"types": ["Pawn", "Carryable"], "speed": 10}

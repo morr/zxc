@@ -71,6 +71,9 @@ paths (`bevy_ui::widget::text::Text`) always work.
   hover <x> <y> | off           move the cursor (logical px); `off` hands it
                                  back to the real mouse
   click <x> <y>                  hover + press + release (logical px)
+  key <KeyCode>                  virtual keypress, consumed on use (`Backslash`,
+                                 `BracketRight`) — the app's `VirtualKey`
+                                 resource, same apps the virtual cursor works on
   ui-at <x> <y>                  ui nodes under a logical-px point
   texts [substr]                 all bevy_ui Text values
 
@@ -407,23 +410,40 @@ def cmd_ready(args):
 
     Fails fast when the log shows a compile error or a panic instead of the
     marker, and prints the log tail so the reason is in the same reply.
+
+    `--next` waits for a marker the log did not hold yet when the call
+    started. A reload or city-switch series reuses one launch log, and the
+    previous world's marker answers "ready" the instant the call is made —
+    the switch itself then rides into `Loading` unwatched and is lost.
     """
-    logfile, budget = None, 300.0
+    logfile, budget, next_marker = None, 300.0, False
     for a in args:
-        if re.fullmatch(r"\d+(\.\d+)?", a):
+        if a == "--next":
+            next_marker = True
+        elif re.fullmatch(r"\d+(\.\d+)?", a):
             budget = float(a)
         else:
             logfile = pathlib.Path(a)
     if logfile is None:
-        die("ready needs the launch log: brp ready /…/tasks/<task_id>.output [secs]")
+        die("ready needs the launch log: brp ready /…/tasks/<task_id>.output [secs] [--next]")
     pattern = need_config("ready", "needed to know when this app counts as loaded").get(
         "pattern"
     ) or die("`ready` in the config has no `pattern`")
     start = _time.monotonic()
     _wait_port(budget)
+    baseline, cut = 0, 0
+    if next_marker:
+        text = logfile.read_text(errors="replace") if logfile.exists() else ""
+        baseline = len(re.findall(pattern, text))
+        last = None
+        for m in re.finditer(pattern, text):
+            last = m
+        # only the text after the last old marker counts as "new" for the
+        # panic fast-fail — an old panic must not kill a later wait
+        cut = last.end() if last else 0
     while True:
         text = logfile.read_text(errors="replace") if logfile.exists() else ""
-        if re.search(pattern, text):
+        if len(re.findall(pattern, text)) > baseline:
             panics = text.count("panicked")
             errors = len(re.findall(r"\bERROR\b", text))
             print(
@@ -433,7 +453,7 @@ def cmd_ready(args):
             if panics or errors:
                 print(_tail(logfile))
             return
-        if re.search(r"panicked|error\[E", text):
+        if re.search(r"panicked|error\[E", text[cut:]):
             die(f"launch failed before the ready marker; log tail:\n{_tail(logfile)}")
         if _time.monotonic() - start >= budget:
             die(
@@ -583,9 +603,15 @@ def cmd_res(args):
             value = value[key]
         print(fmt(value))
     else:
-        if len(rest) < 3:
+        if len(rest) == 2:
+            # `res set City '"Paris"'` — a whole-resource write spelled without
+            # the path. The three-arg usage line used to answer this call, the
+            # caller's wait for the effect then timed out and the run was lost.
+            name, dotpath, raw = rest[0], ".", rest[1]
+        elif len(rest) < 3:
             die("res set needs <Resource> <.path> <json-value>  (path `.` = whole resource)")
-        name, dotpath, raw = rest[0], rest[1], rest[2]
+        else:
+            name, dotpath, raw = rest[0], rest[1], rest[2]
         # Replacing a whole resource (an enum config, a newtype) is spelled with
         # an empty path in BRP; a literal "." errors deep inside bevy's path
         # parser with "expected an identifier, but reached end of path string",
@@ -963,14 +989,31 @@ def cmd_shot(args):
     rendered, read back, then saved), so an `ls` right after the trigger shows
     the *previous* screenshot — and reading that stale file is invisible, it
     just looks like the change did nothing.
+
+    An optional file argument names where the png should land: it travels
+    inside the event (`shot.path_field`), absolute, because the app's working
+    directory is not necessarily the caller's.
     """
     shot = need_config("shot", "needed to know how this app takes a screenshot")
     root = config()[0]
-    path = pathlib.Path(args[0]) if args else root / shot.get("path", "screenshot.png")
+    if args:
+        # The app writes into *its* working directory, not ours — a custom
+        # path only works handed over inside the event (config `shot.path_field`),
+        # resolved absolute on this side. Without a path field, die on the
+        # spot rather than time out 30 s later on a file that never comes.
+        field = shot.get("path_field") or die(
+            "this app's screenshot event takes no path — add `shot.path_field` "
+            "to the config, or shoot the default and move the file yourself"
+        )
+        path = pathlib.Path(args[0]).resolve()
+        payload = json.dumps({field: str(path)})
+    else:
+        path = root / shot.get("path", "screenshot.png")
+        payload = None
     before = path.stat().st_mtime if path.exists() else 0.0
     if config()[1].get("process") and sys.platform == "darwin":
         cmd_raise([])
-    cmd_event([shot["event"]])
+    cmd_event([shot["event"], payload] if payload else [shot["event"]])
     deadline = _time.monotonic() + 30.0
     size = -1
     while _time.monotonic() < deadline:
@@ -1093,6 +1136,33 @@ def cmd_click(args):
 
 UI_TRANSFORM = "bevy_ui::ui_transform::UiGlobalTransform"
 COMPUTED_NODE = "bevy_ui::ui_node::ComputedNode"
+
+
+def cmd_key(args):
+    """A virtual keypress for the app's `VirtualKey` resource (qwe): the app
+    turns it into a real `just_pressed` on `ButtonInput<KeyCode>` for one
+    frame, so hotkeys read the standard input path and the real keyboard is
+    never touched. Consumed on use — no `off` state. The write returns before
+    the app has run the frame that consumes it (an occluded window can nap for
+    seconds), so the command polls `active` back to false before returning —
+    otherwise the next `key` would overwrite this one unread."""
+    if not args:
+        die("key needs a bevy KeyCode name (Backslash, BracketRight, F12, …)")
+    if not any(p.rsplit("::", 1)[-1] == "VirtualKey" for p in registry()):
+        die("the app has no VirtualKey resource — `key` works where the virtual cursor does (qwe)")
+    path = resolve("VirtualKey")
+    rpc(
+        "world.insert_resources",
+        {"resource": path, "value": {"active": True, "key": args[0]}},
+    )
+    deadline = _time.monotonic() + 5.0
+    while _time.monotonic() < deadline:
+        active = rpc("world.get_resources", {"resource": path})["value"].get("active")
+        if not active:
+            print(f"key {args[0]} (virtual, consumed)")
+            return
+        _time.sleep(0.1)
+    die("the app never consumed the key — is its window occluded and napped?")
 
 
 def cmd_ui_at(args):
@@ -1365,6 +1435,7 @@ COMMANDS = {
     "probe": cmd_probe,
     "hover": cmd_hover,
     "click": cmd_click,
+    "key": cmd_key,
     "ui-at": cmd_ui_at,
     "texts": cmd_texts,
     "spawn": cmd_spawn,
