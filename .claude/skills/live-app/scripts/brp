@@ -340,9 +340,30 @@ def fmt(value) -> str:
 # ------------------------------------------------------------------ subcommands
 
 
+def render_world() -> bool:
+    """True when the port answers from a render sub-app, not the main world.
+
+    Since Bevy 0.20 `RemoteHttpPlugin` starts a second BRP server for the render
+    sub-app on a fixed port (`DEFAULT_RENDER_PORT` 15703), whatever `with_port`
+    got. That server answers `rpc.discover` and `types` like a live app, and
+    knows no game component or resource — so every call lands in a world that
+    has nothing of the game in it. The main world has no `RenderGraph` schedule.
+    """
+    try:
+        return "RenderGraph" in rpc("schedule.list")["schedule_labels"]
+    except SystemExit:
+        return False
+
+
 def cmd_alive(args):
     info = rpc("rpc.discover")["info"]
     print(f"alive: {info['title']} {info['version']} on {url()} (pid {port_pid() or '?'})")
+    if render_world():
+        die(
+            "this port is the RENDER world's BRP server (Bevy 0.20 starts one on "
+            "15703 for every app) — no game resources there; point the client at "
+            "the app's own BRP port"
+        )
 
 
 def probe() -> str | None:
@@ -373,6 +394,12 @@ def _wait_port(budget: float):
         waited = _time.monotonic() - start
         if info:
             print(f"alive after {waited:.1f}s: {info} on {url()} (pid {port_pid() or '?'})")
+            if render_world():
+                die(
+                    "this port is the RENDER world's BRP server (Bevy 0.20 starts "
+                    "one on 15703 for every app) — no game resources there; point "
+                    "the client at the app's own BRP port"
+                )
             return
         if waited >= budget:
             die(
