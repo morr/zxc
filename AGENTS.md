@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents when working with code in this repository.
 
 ## Skills
 
@@ -31,7 +31,7 @@ Over the unpacked registry copy the checkout also gives `crates/` (read the impl
 when an example isn't enough) and git history (`git log -S <symbol>` to see when and why an
 API changed). See the `bevy` skill for the full ground-truth order.
 
-**`~/develop/bevy/qwe`** is a small sibling Bevy 0.19 project. It shares `.claude/skills/`
+**`~/develop/bevy/qwe`** is a small sibling Bevy 0.19 project. It shares `.agents/skills/`
 with this repo via symlinks — a skill edit made there lands in this repo's history.
 
 ## Build, Test, Verify

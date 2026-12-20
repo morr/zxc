@@ -8,7 +8,7 @@
 - bevy skill дополнен секцией «APIs pre-0.19 priors don't know» + 5 новых pitfalls (`dbe785c`).
 - live-app skill дополнен BRP-приёмами: `world.observe+watch` (SSE), скриншоты, синтетический ввод (`b28ee88`).
 
-**Верификация после каждой задачи** (из CLAUDE.md):
+**Верификация после каждой задачи** (из AGENTS.md):
 
 ```bash
 cargo build --verbose
@@ -283,7 +283,7 @@ cargo clippy -- -D warnings
 
 **Проблема:** движение — в `Update` с `time.delta_secs()` (`src/movable/mod.rs:12-15`, `src/movable/systems.rs:13-59`), геймплейные тики — в `FixedUpdate`. При высоком time_scale пешка проходит несколько тайлов за один кадр, а синхронизация occupancy фиксирует только start/end тайл кадра (`systems.rs:37-44`) — промежуточные тайлы проскакиваются (туннелинг индекса занятости). На обычных скоростях бага нет.
 
-**Справка по API:** канонический паттерн — `examples/movement/physics_in_fixed_timestep.rs`: сим-позиция (`PhysicalTranslation`/`PreviousPhysicalTranslation`) двигается в `FixedUpdate`; визуальный `Transform` лерпится по `Time<Fixed>::overstep_fraction()` в `RunFixedMainLoopSystems::AfterFixedMainLoop`; накопление ввода — в `BeforeFixedMainLoop`. Согласуется с доктриной времени в CLAUDE.md.
+**Справка по API:** канонический паттерн — `examples/movement/physics_in_fixed_timestep.rs`: сим-позиция (`PhysicalTranslation`/`PreviousPhysicalTranslation`) двигается в `FixedUpdate`; визуальный `Transform` лерпится по `Time<Fixed>::overstep_fraction()` в `RunFixedMainLoopSystems::AfterFixedMainLoop`; накопление ввода — в `BeforeFixedMainLoop`. Согласуется с доктриной времени в AGENTS.md.
 
 **Что сделать:**
 
@@ -328,7 +328,7 @@ cargo clippy -- -D warnings
 - [x] Диагностика `pathfinding/in_flight`: система суммирует длины `PathfindingTask`-векторов — счётчик становится производным; атомик и его протаскивание в future удаляются. Заодно пересмотреть, нужен ли Vec: дроп `Task` отменяет таск, утечки счётчика больше нет. _(Vec убран — один таск на сущность)_
 - [x] Диагностика `pathfinding/duration_ms`: `Instant::now()` в async-блоке (`src/movable/components.rs:103-111`), elapsed в `PathfindingResult`, `add_measurement` в поллинг-системе.
 - [x] `EntityCountDiagnosticsPlugin` (+`FrameTimeDiagnosticsPlugin` при желании) за `#[cfg(feature = "debug_ui")]` — дешёвый детектор утечек сущностей для симуляции. _(FrameTime не добавлял: FPS уже показывает Metal HUD, см. комментарий в `main.rs`)_
-- [x] Debug-панель читает `Res<DiagnosticsStore>` вместо `AsyncQueueCounter`; ресурс удалить. _(вместе с ним удалён весь модуль `async_queue`; правки в CLAUDE.md и bevy skill)_
+- [x] Debug-панель читает `Res<DiagnosticsStore>` вместо `AsyncQueueCounter`; ресурс удалить. _(вместе с ним удалён весь модуль `async_queue`; правки в AGENTS.md и bevy skill)_
 
 **Критерии:**
 
@@ -388,7 +388,7 @@ cargo clippy -- -D warnings
 
 ## Фаза D — по итогам ревью 27.07.2026
 
-Каждый пункт — отдельным коммитом, верификация из CLAUDE.md после каждого.
+Каждый пункт — отдельным коммитом, верификация из AGENTS.md после каждого.
 
 ### D1. Протухшие и неверные комментарии
 

@@ -8,7 +8,7 @@ user-invocable: false
 
 ## Hard rules
 
-- **Never add a Claude co-author trailer.** No `Co-Authored-By: Claude` (or any Claude-related trailer) in commits, regardless of who authored the changes.
+- **Never add an AI co-author trailer.** No `Co-Authored-By:` line for the agent (or any other AI-related trailer) in commits, regardless of who authored the changes.
 - **Never chain `git add` and `git commit` with `&&` in one Bash call.** Use separate Bash invocations so each matches its own permission rule.
 - **No `--no-verify`, no `--no-gpg-sign`.** If a hook fails, fix the underlying issue. Don't bypass.
 - **Prefer new commits over `--amend`.** Amending changes the previous commit; if a hook silently failed and the commit didn't land, an amend hits the wrong target.

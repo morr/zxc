@@ -173,7 +173,7 @@ Follow these over any generic Bevy advice — full detail in
   event value, logs it, returns it — use inline: `commands.trigger(log_event!(FooEvent { entity }))`).
 - **Config** is RON, read via `config()` → `&'static RootConfig`. Z-index
   constants come from `config.rs` (`TILE(0) → PROP(5) → STRUCTURE(10) → PAWN(20) → ITEM(40) → NIGHT(100)`).
-- **Time types**: see CLAUDE.md § Bevy Time Types. `Res<Time>` for deltas,
+- **Time types**: see AGENTS.md § Bevy Time Types. `Res<Time>` for deltas,
   `Res<Time<Virtual>>` only for `elapsed_secs()`, never `Time<Virtual>` deltas
   inside `FixedUpdate`.
 - **Debug UI** is `bevy_egui` + `bevy-inspector-egui` behind the `debug_ui`
@@ -185,8 +185,8 @@ Follow these over any generic Bevy advice — full detail in
 `--features bevy/dynamic_linking` to commands. Avoid `cargo clean`; a cold Bevy
 rebuild costs minutes.
 
-Verification after a change is defined in CLAUDE.md (build / test / clippy /
-targeted fmt). `cargo check` is fine for a fast inner loop, but the CLAUDE.md
+Verification after a change is defined in AGENTS.md (build / test / clippy /
+targeted fmt). `cargo check` is fine for a fast inner loop, but the AGENTS.md
 block is what must pass before calling a task done.
 
 To verify something only observable at runtime, use the **`live-app` skill** —

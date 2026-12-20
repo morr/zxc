@@ -19,7 +19,7 @@ hid the actual reason.
 
 This file is engine-level and shared between projects. **Anything specific to
 the app you are in — its types, resources, debug toggles, panel coordinates —
-belongs in `<project-root>/.claude/live-app-project.md`. Read it first if it
+belongs in `<project-root>/.agents/live-app-project.md`. Read it first if it
 exists**; it is the difference between querying `Pawn` and querying `Human`.
 
 ## When to use this
@@ -34,14 +34,19 @@ Do **not** boot the app for something a unit test in `tests/` already covers.
 
 ## 1. Launch — on your own port
 
-```
-Bash(command: "BRP_PORT=15703 cargo run 2>&1", run_in_background: true)
+Start the app detached from an ordinary Bash call, redirected into a log file
+you name, and poll that log:
+
+```bash
+f=/tmp/brp-15703.log
+nohup env BRP_PORT=15703 cargo run > $f 2>&1 &
 ```
 
-- **Always background.** Foreground blocks until the window is closed.
-- The tool reply gives the output file:
-  `/private/tmp/claude-501/<project-slug>/<session>/tasks/<task_id>.output`.
-  Everything log-based below greps that file — save the path.
+- **Always background.** Foreground blocks until the window is closed. A
+  harness with its own background-run option (ZCode) works too — its output
+  file is then the log.
+- The log is what everything log-based below greps — save its path in `$f`,
+  repeated in every call like `b`.
 - `2>&1` matters: Bevy logs to stderr.
 - **Always `BRP_PORT`.** The user very often has the app open already, on the
   default 15702. Two apps cannot share a port: the second one's HTTP server fails
@@ -51,7 +56,7 @@ Bash(command: "BRP_PORT=15703 cargo run 2>&1", run_in_background: true)
   nothing in any reply hints at it. The symptom is subtle and expensive: numbers
   that don't move, a screenshot that doesn't show your change, a toggle that
   "doesn't work". Launching on a port of your own makes that impossible.
-- The port the client uses comes from `"port"` in `.claude/live-app.json` (§11) —
+- The port the client uses comes from `"port"` in `.agents/live-app.json` (§11) —
   keep the two the same, and the launch command is the only place the number is
   typed. If the app is not wired to `BRP_PORT` yet, wire it (see §11) instead of
   falling back to the shared default.
@@ -64,13 +69,13 @@ Bash(command: "BRP_PORT=15703 cargo run 2>&1", run_in_background: true)
   ```bash
   BRP_PORT=15704 $b alive          # the prefix goes on every call in that session
   ```
-- **One instance of yours at a time.** Stop your previous task before relaunching;
-  the user's instance is theirs, leave it alone.
+- **One instance of yours at a time.** Stop your previous instance (§12)
+  before relaunching; the user's instance is theirs, leave it alone.
 
 ## 2. Wait for it — don't guess
 
 ```bash
-b=.claude/skills/live-app/scripts/brp
+b=.agents/skills/live-app/scripts/brp
 $b wait           # polls the port, prints `alive after 7.3s: …`
 ```
 
@@ -96,25 +101,25 @@ previous world's marker, and plain `ready` returns the instant it is called.
 started — the one the reload is about to produce.
 
 Don't hand-write `until grep -q …; do sleep 2; done` loops (or worse, bare
-`sleep`s, which the harness blocks) for what `ready` already does.
+`sleep`s) for what `ready` already does.
 
 Simulated time still costs real time; see §6 before waiting minutes for it.
 
 ## 3. Health check first
 
 ```bash
-f=/private/tmp/.../tasks/<task_id>.output
+f=/tmp/brp-15703.log
 grep -cE 'panicked|ERROR' $f
 $b alive            # alive: qwe 0.1.0 on http://127.0.0.1:15703/ (pid 40321)
 ```
 
-A build error also lands in the output file — a zero-byte or `error[E` output
-means nothing is listening, so don't waste turns.
+A build error also lands in the log — a zero-byte or `error[E` log means
+nothing is listening, so don't waste turns.
 
 **Check the pid is yours.** `alive` and `wait` print the pid that actually
-listens on the port; it must be the process the background task started
-(`pgrep -f <process>` on the task, or the `qwe` line in the task output). If it
-isn't, you are driving the user's app. `brp procs` lists every copy of the
+listens on the port; it must be the process launched in §1 (`pgrep -f
+<process>`, or the `qwe` line in the log). If it isn't, you are driving the
+user's app. `brp procs` lists every copy of the
 binary with its port and start time, which says at a glance who is who:
 
 ```bash
@@ -125,7 +130,7 @@ $b procs
 
 ## 4. The `brp` CLI
 
-`.claude/skills/live-app/scripts/brp` — `brp --help` prints the full list.
+`.agents/skills/live-app/scripts/brp` — `brp --help` prints the full list.
 Type arguments accept **short names** (`Pawn`, `Movable`, `SpawnCarryableEvent`);
 they are resolved against the live type registry, and an ambiguous or unknown
 name prints candidates instead of silently returning nothing.
@@ -238,7 +243,7 @@ not a bug. `resume` un-pauses it regardless.
 own speed governor — a system writing `set_relative_speed` every frame from its
 own resource — reverts a direct write on the next frame: the call answers
 `speed=20.0`, the simulation keeps crawling, and the only symptom is that the
-counters you waited for never move. When `.claude/live-app.json` names that
+counters you waited for never move. When `.agents/live-app.json` names that
 resource, `brp speed` writes it instead; if the project has one and the config
 doesn't mention it, add it there.
 
@@ -384,7 +389,7 @@ Where the project emits structured lines for state transitions and events,
 counting them proves things BRP cannot see:
 
 ```bash
-f=/private/tmp/.../tasks/<task_id>.output
+f=/tmp/brp-15703.log
 echo "panics:          $(grep -cE 'panicked|ERROR' $f)"
 echo "work started:    $(grep -c 'Idle => BeingWorked' $f)"
 ```
@@ -403,20 +408,20 @@ rather than absolute counts — a live simulation keeps producing events on its 
 ## 10. One-shot smoke test
 
 ```bash
-b=.claude/skills/live-app/scripts/brp
-f=/private/tmp/.../tasks/<task_id>.output
+b=.agents/skills/live-app/scripts/brp
+f=/tmp/brp-15703.log
 $b smoke $f
 ```
 
 `smoke` chains the whole ritual: `ready` (port + marker + panic count), resume
 and the configured speed, `count` over `smoke.types` from the config, `shot`.
-Then `Read` the `*.small.png` it printed and stop the task. The manual spelling
+Then `Read` the `*.small.png` it printed and stop the app (§12). The manual spelling
 (`wait` → grep panics → `resume`/`speed` → `count` → `shot`) is still there for
 when a step needs different arguments.
 
 ## 11. Project config
 
-`<project-root>/.claude/live-app.json` — read by the script, every key optional:
+`<project-root>/.agents/live-app.json` — read by the script, every key optional:
 
 ```json
 {
@@ -458,26 +463,26 @@ Putting the port in the window title (`format!("myapp :{port}")`) is worth the
 one line too: two identical windows on screen are otherwise indistinguishable,
 for you in a screenshot and for the user.
 
-`<project-root>/.claude/live-app-project.md` — the prose companion: which types
+`<project-root>/.agents/live-app-project.md` — the prose companion: which types
 and resources are registered, the debug toggles, the ready marker in the log, the
 panel coordinates for `click`, the world coordinates worth framing with `cam`.
 Keep it in step with the code; a stale inventory costs more than no inventory.
 
 ## 12. Shutdown
 
-```
-TaskStop(task_id: "<task_id>")
+```bash
+kill <pid>          # the pid `alive` / `procs` print for your port
 ```
 
-`brp quit` also works (`AppExit::Success`) but leaves the background task
-around. Stop the app before rebuilding or relaunching: leaving it running holds
-the port, keeps a window on the user's screen, and makes the next run's BRP
-answers come from the stale process. If the user asked for the app to stay open,
-say so and leave it.
+`brp quit` also works (`AppExit::Success`). Stop the app before rebuilding or
+relaunching: leaving it running holds the port, keeps a window on the user's
+screen, and makes the next run's BRP answers come from the stale process. If
+the user asked for the app to stay open, say so and leave it.
 
-**Stop only your own instance.** `TaskStop` can only reach the process you
-started, which is the point — never `pkill -f target/debug/app` or `brp quit`
-against the default port, both of which kill the app the user is working in.
+**Stop only your own instance.** Kill by the pid that listens on *your* port —
+the process launched in §1 — which is the point: never `pkill -f
+target/debug/app` or `brp quit` against the default port, both of which kill
+the app the user is working in.
 
 ## 13. Gotchas
 

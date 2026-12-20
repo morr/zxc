@@ -87,7 +87,7 @@ Port resolution: BRP_URL > BRP_PORT > config `port` > 15702. Launch the app on
 the same port (`BRP_PORT=… cargo run`) — otherwise a copy the user already has
 open answers instead, and nothing in the reply says so.
 
-Project config: the nearest `.claude/live-app.json` walking up from the working
+Project config: the nearest `.agents/live-app.json` walking up from the working
 directory. Every key is optional; without it the subcommand says what it would
 need instead of guessing.
 
@@ -150,7 +150,7 @@ _CONFIG: tuple[pathlib.Path, dict] | None = None
 
 
 def config() -> tuple[pathlib.Path, dict]:
-    """(project root, config dict) from the nearest `.claude/live-app.json`.
+    """(project root, config dict) from the nearest `.agents/live-app.json`.
 
     Everything project-shaped — how the app takes a screenshot, which resource
     really drives time, what the process is called — lives there, so this script
@@ -161,7 +161,7 @@ def config() -> tuple[pathlib.Path, dict]:
     if _CONFIG is None:
         root, data = pathlib.Path.cwd(), {}
         for candidate in [root, *root.parents]:
-            path = candidate / ".claude" / "live-app.json"
+            path = candidate / ".agents" / "live-app.json"
             if path.is_file():
                 try:
                     data = json.loads(path.read_text())
@@ -178,7 +178,7 @@ def need_config(key: str, what: str):
     value = data.get(key)
     if not value:
         die(
-            f"no `{key}` in {root}/.claude/live-app.json — {what}. "
+            f"no `{key}` in {root}/.agents/live-app.json — {what}. "
             "Add it there (see `brp --help`), don't hand-roll it here."
         )
     return value
@@ -430,10 +430,10 @@ def cmd_ready(args):
 
     `wait` proves the HTTP server is up; the world behind it can still be
     loading assets and filling navmeshes for minutes after that. The marker
-    regex lives in the project config (`ready.pattern`), the log is the launch
-    task's output file. This replaces the hand-written
+    regex lives in the project config (`ready.pattern`), the log is the app's
+    launch log (skill §1). This replaces the hand-written
     `until grep -q …; do sleep 2; done` loops — and the bare `sleep`s between
-    calls, which the harness blocks anyway.
+    calls.
 
     Fails fast when the log shows a compile error or a panic instead of the
     marker, and prints the log tail so the reason is in the same reply.
@@ -452,7 +452,7 @@ def cmd_ready(args):
         else:
             logfile = pathlib.Path(a)
     if logfile is None:
-        die("ready needs the launch log: brp ready /…/tasks/<task_id>.output [secs] [--next]")
+        die("ready needs the launch log: brp ready /tmp/brp-15703.log [secs] [--next]")
     pattern = need_config("ready", "needed to know when this app counts as loaded").get(
         "pattern"
     ) or die("`ready` in the config has no `pattern`")

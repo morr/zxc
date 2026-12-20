@@ -68,7 +68,7 @@ fn tick(time: Res<Time>) { acc += time.delta_secs(); }          // Time<Fixed> i
 fn now(time: Res<Time<Virtual>>) { total_days(time.elapsed_secs()); }  // elapsed only
 ```
 
-Full rule in CLAUDE.md § Bevy Time Types.
+Full rule in AGENTS.md § Bevy Time Types.
 
 ## 7. Glob-importing a crate module
 
